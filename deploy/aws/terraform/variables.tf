@@ -59,7 +59,7 @@ variable "tailscale_tags" {
 
 variable "enable_off_hours_stop" {
   type        = bool
-  default     = true
+  default     = false
   description = "Enable EventBridge Scheduler off-hours EC2 stop to eliminate overnight compute spend."
 }
 
