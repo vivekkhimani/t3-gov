@@ -60,7 +60,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, adapter o
 	case "doctor":
 		return runDoctor(ctx, subArgs, stdout, stderr, adapter)
 	case "top":
-		return notImplemented(stderr, sub, "Slice 2 (live cross-harness TUI)")
+		return runTop(ctx, subArgs, stdout, stderr, adapter)
 	case "daemon":
 		return notImplemented(stderr, sub, "Slice 3 (govd daemon & Unix socket IPC)")
 	case "run":
