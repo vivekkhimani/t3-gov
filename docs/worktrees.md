@@ -20,7 +20,11 @@ host = "127.0.0.1"
 port = 5432
 user = "postgres"
 template_db = "demo_tpl"
+# Optional: map plugin outputs onto framework-specific variable names (fails visibly on typos)
+env_map = { POSTGRES_HOST = "PGHOST", POSTGRES_PORT = "PGPORT", POSTGRES_DB = "PGDATABASE", POSTGRES_USER = "PGUSER" }
 ```
+
+Any `[plugins.<name>]` block supports `env_map` so frameworks expecting custom names (such as `POSTGRES_DB`, `SQLALCHEMY_DATABASE_URI`, or `REDIS_HOST`) receive the isolated checkout values directly through `gov wt exec` without shell wrapper glue. If a mapped source key is not emitted by the plugin, `gov wt up` fails visibly instead of letting the app fall back to a default database.
 
 For a pre-migrated template, set `migrations_dir` and `migrate_cmd`. The plugin fingerprints migration files and the command to choose a template. Older templates remain until reviewed. Existing checkout databases retain their data and need normal application migrations as the branch evolves. A failed migration can leave an unfinished template requiring owner inspection. Only run reviewed configuration. Migration and plugin commands execute as your user.
 
