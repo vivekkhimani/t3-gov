@@ -2,7 +2,8 @@ package plugins
 
 import (
 	"context"
-	"errors"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,26 +24,24 @@ func defaultPluginExec(ctx context.Context, dir string, env []string, name strin
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return string(out), fmt.Errorf("running %s %s: %w (%s)", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return string(out), fmt.Errorf("running %s: %w (%s)", name, err, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil
 }
 
-// PGTemplatePlugin manages 1x shared Postgres, auto-refreshes a pre-migrated template DB
-// when migration files change, and clones per-worktree DBs in <200ms via FILE_COPY.
+// PGTemplatePlugin prepares versioned templates and clones checkout databases.
 type PGTemplatePlugin struct {
 	cfg      PluginConfig
 	execFn   cmdExecFunc
-	stateDir string
+	prepared string
 }
 
 // NewPGTemplatePlugin creates a Postgres template-cloning StackPlugin.
 func NewPGTemplatePlugin(cfg PluginConfig) *PGTemplatePlugin {
-	home, _ := os.UserHomeDir()
+
 	return &PGTemplatePlugin{
-		cfg:      cfg,
-		execFn:   defaultPluginExec,
-		stateDir: filepath.Join(home, ".local", "state", "gov", "pg-template"),
+		cfg:    cfg,
+		execFn: defaultPluginExec,
 	}
 }
 
@@ -90,7 +89,7 @@ func (p *PGTemplatePlugin) runPSQL(ctx context.Context, dbName, sql string) (str
 	env := []string{"PGPASSWORD=" + p.password()}
 	container := p.cfg.String("container", "")
 	if container != "" {
-		return fn(ctx, "", nil, "docker", "exec", "-e", "PGPASSWORD="+p.password(), container,
+		return fn(ctx, "", env, "docker", "exec", "-e", "PGPASSWORD", container,
 			"psql", "-U", p.user(), "-d", dbName, "-v", "ON_ERROR_STOP=1", "-tAc", sql)
 	}
 	return fn(ctx, "", env, "psql",
@@ -102,105 +101,118 @@ func (p *PGTemplatePlugin) runPSQL(ctx context.Context, dbName, sql string) (str
 		"-tAc", sql)
 }
 
-// EnsureShared verifies Postgres is reachable and ensures the template DB exists
-// and matches the current migrations_dir hash.
+// databaseMarker distinguishes an absent database from an unmarked one.
+func (p *PGTemplatePlugin) databaseMarker(ctx context.Context, db string) (string, error) {
+	out, err := p.runPSQL(ctx, "postgres", fmt.Sprintf("SELECT COALESCE(shobj_description(oid, 'pg_database'), 'unmarked') FROM pg_database WHERE datname = '%s'", db))
+	return strings.TrimSpace(out), err
+}
+
+// EnsureShared builds an immutable template for each migration revision.
+// Never replace a database or terminate a client's session to refresh it.
 func (p *PGTemplatePlugin) EnsureShared(ctx context.Context, cfg PluginConfig) error {
 	if cfg != nil {
 		p.cfg = cfg
 	}
-	tpl := p.templateDB()
-	if err := ValidateIdentifier(tpl); err != nil {
-		return fmt.Errorf("pg-template: %w", err)
+	p.prepared = ""
+	base := p.templateDB()
+	if err := ValidateIdentifier(base); err != nil {
+		return err
 	}
-
-	if _, err := p.runPSQL(ctx, "postgres", "SELECT 1"); err != nil {
-		return fmt.Errorf("pg-template: shared Postgres unreachable at %s:%d: %w", p.host(), p.port(), err)
+	root := p.cfg.String("_repo_root", "")
+	cmd := p.cfg.String("migrate_cmd", "")
+	var revision string
+	if dir := p.cfg.String("migrations_dir", ""); dir != "" {
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(root, dir)
+		}
+		hash, err := HashDirectory(dir)
+		if err != nil {
+			return fmt.Errorf("hash migrations: %w", err)
+		}
+		revision = hash
 	}
-
-	existsOut, err := p.runPSQL(ctx, "postgres", fmt.Sprintf("SELECT 1 FROM pg_database WHERE datname = '%s'", tpl))
+	digest := sha256.Sum256([]byte(base + "\x00" + revision + "\x00" + cmd))
+	tpl := fmt.Sprintf("%s_%x", base[:min(42, len(base))], digest[:10])
+	marker := fmt.Sprintf("gov-template-%x", digest)
+	store, err := DefaultWorktreeStateStore()
 	if err != nil {
-		return fmt.Errorf("pg-template: checking template db %s: %w", tpl, err)
+		return err
 	}
-	tplExists := strings.TrimSpace(existsOut) == "1"
-
-	// Check whether migrations changed since template was last built.
-	migDir := p.cfg.String("migrations_dir", "")
-	migrateCmd := p.cfg.String("migrate_cmd", "")
-	needRefresh := !tplExists
-	var curHash string
-
-	if migDir != "" {
-		if h, hashErr := HashDirectory(migDir); hashErr == nil {
-			curHash = h
-			if p.readCachedHash(tpl) != curHash {
-				needRefresh = true
+	lock, err := store.Lock("postgres:" + tpl)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	current, err := p.databaseMarker(ctx, tpl)
+	if err != nil {
+		return err
+	}
+	switch current {
+	case marker:
+	case "":
+		if _, err := p.runPSQL(ctx, "postgres", "CREATE DATABASE "+tpl); err != nil {
+			return err
+		}
+		if cmd != "" {
+			fn := p.execFn
+			if fn == nil {
+				fn = defaultPluginExec
+			}
+			if _, err := fn(ctx, root, []string{"DATABASE_URL=" + p.buildDSN(tpl), "PGDATABASE=" + tpl}, "/bin/sh", "-c", cmd); err != nil {
+				return fmt.Errorf("migration failed, inspect unfinished template %s: %w", tpl, err)
 			}
 		}
-	}
-
-	if !needRefresh {
-		return nil
-	}
-
-	// Rebuild template database cleanly and apply migrations if configured.
-	if tplExists {
-		if _, err := p.runPSQL(ctx, "postgres", fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", tpl)); err != nil {
-			return fmt.Errorf("pg-template: dropping stale template %s: %w", tpl, err)
+		if _, err := p.runPSQL(ctx, "postgres", fmt.Sprintf("COMMENT ON DATABASE %s IS '%s'", tpl, marker)); err != nil {
+			return err
 		}
+	default:
+		return fmt.Errorf("refusing to use unverified template %s", tpl)
 	}
-	if _, err := p.runPSQL(ctx, "postgres", "CREATE DATABASE "+tpl); err != nil {
-		return fmt.Errorf("pg-template: creating template %s: %w", tpl, err)
-	}
-
-	if migrateCmd != "" {
-		fn := p.execFn
-		if fn == nil {
-			fn = defaultPluginExec
-		}
-		dsn := p.buildDSN(tpl)
-		if _, err := fn(ctx, "", []string{"DATABASE_URL=" + dsn, "PGDATABASE=" + tpl}, "/bin/sh", "-c", migrateCmd); err != nil {
-			return fmt.Errorf("pg-template: migrating template %s: %w", tpl, err)
-		}
-	}
-
-	if curHash != "" {
-		p.writeCachedHash(tpl, curHash)
-	}
+	p.prepared = tpl
 	return nil
+}
+
+func checkoutMarker(wt WorktreeRef) (string, error) {
+	id, err := hex.DecodeString(wt.Owner)
+	if err != nil || len(id) != 12 {
+		return "", fmt.Errorf("invalid checkout owner")
+	}
+	return "gov-checkout-" + wt.Owner, nil
 }
 
 // Provision clones the pre-migrated template database using CREATE DATABASE ... STRATEGY = FILE_COPY.
 func (p *PGTemplatePlugin) Provision(ctx context.Context, wt WorktreeRef) (ProvisionResult, error) {
-	tpl := p.templateDB()
-	if err := ValidateIdentifier(tpl); err != nil {
-		return ProvisionResult{}, err
+	tpl := p.prepared
+	if tpl == "" {
+		return ProvisionResult{}, fmt.Errorf("template is not ready")
 	}
 	db, err := p.dbName(wt)
 	if err != nil {
 		return ProvisionResult{}, err
 	}
-
-	existsOut, err := p.runPSQL(ctx, "postgres", fmt.Sprintf("SELECT 1 FROM pg_database WHERE datname = '%s'", db))
+	marker, err := checkoutMarker(wt)
 	if err != nil {
-		return ProvisionResult{}, fmt.Errorf("pg-template: checking %s: %w", db, err)
+		return ProvisionResult{}, err
 	}
-
+	existing, err := p.databaseMarker(ctx, db)
+	if err != nil {
+		return ProvisionResult{}, err
+	}
 	detail := "reused existing database " + db
-	if strings.TrimSpace(existsOut) != "1" {
-		// Terminate idle connections to template DB so FILE_COPY clone never blocks.
-		terminateSQL := fmt.Sprintf(
-			"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '%s' AND pid <> pg_backend_pid()",
-			tpl,
-		)
-		_, _ = p.runPSQL(ctx, "postgres", terminateSQL)
-
-		cloneSQL := fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s STRATEGY = %s", db, tpl, p.strategy())
-		if _, cloneErr := p.runPSQL(ctx, "postgres", cloneSQL); cloneErr != nil {
-			return ProvisionResult{}, fmt.Errorf("pg-template: cloning %s from %s: %w", db, tpl, cloneErr)
+	switch existing {
+	case marker:
+	case "":
+		sql := fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s STRATEGY = %s", db, tpl, p.strategy())
+		if _, err := p.runPSQL(ctx, "postgres", sql); err != nil {
+			return ProvisionResult{}, fmt.Errorf("clone %s: %w", db, err)
+		}
+		if _, err := p.runPSQL(ctx, "postgres", fmt.Sprintf("COMMENT ON DATABASE %s IS '%s'", db, marker)); err != nil {
+			return ProvisionResult{}, err
 		}
 		detail = fmt.Sprintf("cloned %s from %s (%s)", db, tpl, p.strategy())
+	default:
+		return ProvisionResult{}, fmt.Errorf("refusing to adopt database %s: ownership mismatch", db)
 	}
-
 	env, err := p.Env(ctx, wt)
 	if err != nil {
 		return ProvisionResult{}, err
@@ -239,28 +251,22 @@ func (p *PGTemplatePlugin) Teardown(ctx context.Context, wt WorktreeRef) error {
 	if err != nil {
 		return err
 	}
-	_, err = p.runPSQL(ctx, "postgres", fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", db))
+	marker, err := checkoutMarker(wt)
+	if err != nil {
+		return err
+	}
+	current, err := p.databaseMarker(ctx, db)
+	if err != nil || current == "" {
+		return err
+	}
+	if current != marker {
+		return fmt.Errorf("refusing to drop database %s: ownership mismatch", db)
+	}
+	_, err = p.runPSQL(ctx, "postgres", "DROP DATABASE "+db)
 	return err
 }
 
 func (p *PGTemplatePlugin) buildDSN(dbName string) string {
 	return fmt.Sprintf("postgresql://%s:%s@%s:%d/%s",
 		p.user(), p.password(), p.host(), p.port(), dbName)
-}
-
-func (p *PGTemplatePlugin) hashFile(tpl string) string {
-	return filepath.Join(p.stateDir, tpl+".sha256")
-}
-
-func (p *PGTemplatePlugin) readCachedHash(tpl string) string {
-	raw, err := os.ReadFile(p.hashFile(tpl))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return ""
-	}
-	return strings.TrimSpace(string(raw))
-}
-
-func (p *PGTemplatePlugin) writeCachedHash(tpl, hash string) {
-	_ = os.MkdirAll(p.stateDir, 0o700)
-	_ = os.WriteFile(p.hashFile(tpl), []byte(hash+"\n"), 0o600)
 }

@@ -58,7 +58,7 @@ func TestPGTemplatePluginEnsureProvisionTeardown(t *testing.T) {
 
 	var calls []string
 	var mu sync.Mutex
-	tplExists := false
+	markers := map[string]string{}
 
 	plug := NewPGTemplatePlugin(PluginConfig{
 		"host":           "127.0.0.1",
@@ -69,7 +69,7 @@ func TestPGTemplatePluginEnsureProvisionTeardown(t *testing.T) {
 		"migrate_cmd":    "echo migrated",
 		"strategy":       "FILE_COPY",
 	})
-	plug.stateDir = t.TempDir()
+
 	plug.execFn = func(_ context.Context, _ string, _ []string, name string, args ...string) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -78,17 +78,11 @@ func TestPGTemplatePluginEnsureProvisionTeardown(t *testing.T) {
 
 		if name == "psql" {
 			sql := args[len(args)-1]
-			if strings.Contains(sql, "SELECT 1 FROM pg_database WHERE datname = 'app_tpl'") {
-				if tplExists {
-					return "1\n", nil
-				}
-				return "\n", nil
+			if strings.HasPrefix(sql, "SELECT COALESCE") {
+				return markers[strings.Split(sql, "'")[5]], nil
 			}
-			if strings.HasPrefix(sql, "CREATE DATABASE app_tpl") {
-				tplExists = true
-			}
-			if strings.Contains(sql, "SELECT 1 FROM pg_database WHERE datname = 'wt_feat_a'") {
-				return "\n", nil
+			if strings.HasPrefix(sql, "COMMENT ON DATABASE ") {
+				markers[strings.Fields(sql)[3]] = strings.Split(sql, "'")[1]
 			}
 		}
 		return "OK\n", nil
@@ -110,7 +104,7 @@ func TestPGTemplatePluginEnsureProvisionTeardown(t *testing.T) {
 		}
 	}
 
-	wt := WorktreeRef{Repo: "acme-app", Name: "feat-a", Slug: "feat_a"}
+	wt := WorktreeRef{Repo: "acme-app", Name: "feat-a", Slug: "feat_a", Owner: "0123456789abcdef01234567"}
 	res, err := plug.Provision(ctx, wt)
 	if err != nil {
 		t.Fatalf("Provision failed: %v", err)
@@ -121,7 +115,7 @@ func TestPGTemplatePluginEnsureProvisionTeardown(t *testing.T) {
 
 	foundClone := false
 	for _, c := range calls {
-		if strings.Contains(c, "CREATE DATABASE wt_feat_a TEMPLATE app_tpl STRATEGY = FILE_COPY") {
+		if strings.Contains(c, "CREATE DATABASE wt_feat_a TEMPLATE app_tpl_") {
 			foundClone = true
 		}
 	}
@@ -129,6 +123,21 @@ func TestPGTemplatePluginEnsureProvisionTeardown(t *testing.T) {
 		t.Fatalf("expected FILE_COPY clone SQL in calls: %v", calls)
 	}
 
+	other := wt
+	other.Owner = "111111111111111111111111"
+	if _, err := plug.Provision(ctx, other); err == nil {
+		t.Fatal("adopted another checkout's database")
+	}
+	if err := plug.Teardown(ctx, other); err == nil {
+		t.Fatal("accepted wrong owner")
+	}
+	prev := plug.prepared
+	if err := os.WriteFile(filepath.Join(migDir, "002.sql"), []byte("SELECT 2"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := plug.EnsureShared(ctx, nil); err != nil || plug.prepared == prev {
+		t.Fatalf("new template: %v", err)
+	}
 	if err := plug.Teardown(ctx, wt); err != nil {
 		t.Fatalf("Teardown failed: %v", err)
 	}
