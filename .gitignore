@@ -31,3 +31,6 @@ coverage.txt
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+
+# Generated worktree environment
+.env.gov

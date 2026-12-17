@@ -196,6 +196,45 @@ Newline-delimited JSON RPC. Crucially, **`AcquireLease` keeps the Unix socket op
 
 ---
 
+### Runtime Command Flow (`<10ms` Hook to Lease & Reaping)
+
+Governance runs transparently **below the LLM**—agents never burn tokens calling MCP tools before shell commands, and `PreToolUse` hooks never block or time out:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A as Coding Agent (T3 / Claude / Codex / Antigravity)
+    participant H as gov hook pre-tool (under 10ms)
+    participant R as gov run (setpgid wrapper)
+    participant D as govd (~/.local/run/govd.sock)
+    participant C as Heavy Child Tree (pytest / playwright / next)
+
+    A->>H: PreToolUse JSON command payload
+    alt Light command (ls, rg, git, cat, jq)
+        H-->>A: pass (~5ms, never dials govd.sock)
+    else Duplicate docker compose up in managed repo
+        H-->>A: redirect (Use gov wt up / gov wt env)
+    else Heavy command (pytest, tsc, eslint, playwright)
+        H-->>A: rewrite to gov run --class=... -- cmd
+        A->>R: Executes rewritten command inside normal tool budget
+        R->>D: AcquireLease (keeps Unix socket open)
+        alt Identical read-only (tree_sha, cmd) already running
+            D-->>R: DedupAttach -> streams live stdout/stderr and exit code
+        else Queue busy or memory pressure critical
+            D-->>R: Queued pos, holder, eta_sec (every 5s, foreground boosted)
+        end
+        D-->>R: Granted run_id, tier, env_overrides, jobserver_fifo
+        R->>C: Spawn in own process group (Setpgid=true, nice 10 on Slot 2+)
+        alt Normal completion
+            C-->>R: Exit code + getrusage peak RSS
+            R->>D: ReleaseLease (updates EMA RAM model and frees slot)
+        else Ctrl-C, crash, or T3 thread interrupt
+            R--xD: Socket closes (EOF)
+            D->>C: SIGTERM -> 3s -> SIGKILL to -pgid (zero orphans)
+        end
+    end
+```
+
 ## 6. Cloud Coordination, Security & FinOps Rules
 
 1. **Hub-Mediated Horizontal Coordination (Never Worker-to-Worker Mesh):**

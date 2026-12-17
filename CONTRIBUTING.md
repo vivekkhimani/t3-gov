@@ -1,34 +1,50 @@
-# Contributing to `t3-gov`
+# Contributing to t3-gov
 
-Thank you for contributing to `t3-gov`! Before opening a pull request, read **[CLAUDE.md](CLAUDE.md)** and **[docs/architecture.md](docs/architecture.md)**.
+For a bug, start with the smallest command that reproduces it. For a feature, describe the workflow you want to improve in the [issue chooser](https://github.com/vivekkhimani/t3-gov/issues/new/choose). Send security reports [privately](SECURITY.md).
 
-## Core Engineering Invariants
+## Run a local build
 
-1. **Strict Plane Separation:** `cmd/gov` MUST compile with **zero** cloud SDK, Terraform, or `internal/fleet` imports (enforced by `TestZeroCloudSDKImports`). Plane 3 cloud code lives exclusively under `internal/fleet/` and `cmd/fleetd/`.
-2. **Never use `taskpolicy -b` on macOS:** Background throttling uses `nice 10` (`setpriority`) and `SIGSTOP`/`SIGCONT` under critical memory pressure.
-3. **`gov hook pre-tool` stays `<10ms`:** Never dial `govd.sock`, spawn subprocesses, or sleep inside `gov hook`.
-4. **Stdlib-first Go:** Keep `go.mod` minimal. Avoid pulling heavy transitive dependencies unless strictly justified.
+Use Go 1.24 or newer, Git and Make on macOS or Linux. Fork the repository, clone your fork, and run these from the checkout.
 
-## Local Verification Gates
-
-Run all four checks before opening a PR (CI runs the exact same checks on Ubuntu and macOS):
-
-```bash
-go vet ./...
-go test -race -count=1 ./...
-golangci-lint run ./...
-GOOS=linux golangci-lint run ./...
+```sh
+make build
+./bin/gov version
+./bin/gov top --once
+go test ./...
 ```
 
----
+Use `./bin/gov` to test your changes without replacing an installed copy. For scheduler changes, use a temporary socket so your test daemon stays separate from your normal one.
 
-## Writing a Custom 5-Verb `StackPlugin` (Contract 3)
+```sh
+tmp=$(mktemp -d)
+./bin/gov daemon run --socket "$tmp/test.sock" --pid "$tmp/test.pid" &
+daemon_pid=$!
+for i in 1 2 3 4 5; do
+  [ -S "$tmp/test.sock" ] && break
+  sleep 1
+done
+./bin/gov run --socket "$tmp/test.sock" -- echo hello
+./bin/gov status --socket "$tmp/test.sock"
+./bin/gov daemon stop --socket "$tmp/test.sock"
+wait "$daemon_pid"
+```
 
-You can add support for any database, cache, or dependency tree in **two ways**:
+## Find the code
 
-### Option A: External `exec:` Plugin (Any Language, Zero Go Changes)
+| Change | Start here |
+| --- | --- |
+| Commands, flags and output | [cmd/gov](cmd/gov/) and [internal/tui](internal/tui/) |
+| Process attribution and platform support | [telemetry](internal/telemetry/) and [osadapter](internal/osadapter/) |
+| Scheduling, IPC and process cleanup | [core](internal/core/) |
+| Agent integrations and command classification | [harness](internal/harness/) and [config](internal/config/) |
+| Worktree provisioning | [plugin registry](internal/plugins/registry.go) and [examples](examples/) |
+| Experimental cloud workers | [cmd/fleetd](cmd/fleetd/) and [internal/fleet](internal/fleet/) |
 
-Point a plugin block in `gov.toml` at any executable that reads a JSON request on stdin and writes a JSON response on stdout:
+Read the [architecture](docs/architecture.md) for design constraints and the [plan](docs/plan.md) for implementation history. Keep cloud dependencies out of `cmd/gov`. Keep default diagnostics read-only. Pre-tool hooks have a 10 ms budget, so defer waiting to `gov run`. On macOS use `nice` for background slots and avoid `taskpolicy -b`.
+
+## Add a stack integration
+
+Start with an executable in a trusted project.
 
 ```toml
 [plugins.my-mysql]
@@ -37,60 +53,23 @@ host = "127.0.0.1"
 port = 3306
 ```
 
-Your executable receives one JSON object on stdin:
+Read one JSON object from stdin per invocation. It contains `verb`, `config` and, except for `ensure_shared`, a `worktree`. Handle `ensure_shared`, `provision`, `env`, `hibernate` and `teardown`. Send diagnostics to stderr and a single response to stdout. For example, a successful provision can return
 
 ```json
-{
-  "verb": "ensure_shared | provision | env | hibernate | teardown",
-  "worktree": { "slug": "wt-auth", "path": "/path/to/wt", "branch": "feat/auth" },
-  "config": { "host": "127.0.0.1", "port": 3306 }
-}
+{"ok":true,"env":{"DATABASE_URL":"mysql://127.0.0.1:3306/wt_auth"}}
 ```
 
-And prints JSON on stdout:
+For a built-in, implement [StackPlugin](internal/plugins/registry.go) and register the constructor in `NewDefaultRegistry`. Test repeated setup and teardown with two worktrees. Add example configuration under `examples/<stack>/` and run `go test ./internal/config -run TestAllExamplesValidate`.
 
-```json
-{
-  "env": { "DATABASE_URL": "mysql://127.0.0.1:3306/wt_auth" },
-  "ports": { "mysql": 3306 }
-}
+## Before opening a pull request
+
+Keep the change focused. Add a regression test for a bug and update affected examples. Run the relevant checks with golangci-lint v2 installed.
+
+```sh
+make vet
+make test-race
+make lint
+make cross-build
 ```
 
-### Option B: Built-In Go Plugin (`internal/plugins/`)
-
-Implement the 5-verb `StackPlugin` interface in `internal/plugins/` and register it in `NewDefaultRegistry()`:
-
-```go
-type StackPlugin interface {
-    Name() string
-    EnsureShared(ctx context.Context, cfg PluginConfig) error
-    Provision(ctx context.Context, wt WorktreeRef) (ProvisionResult, error)
-    Env(ctx context.Context, wt WorktreeRef) (map[string]string, error)
-    Hibernate(ctx context.Context, wt WorktreeRef) error
-    Teardown(ctx context.Context, wt WorktreeRef) error
-}
-```
-
----
-
-## Writing a Custom `HostProvider` (~150 LOC, Plane 3)
-
-To run `fleetd` on **Hetzner Cloud, GCP, Fly.io, DigitalOcean, or bare-metal SSH** instead of AWS EC2, implement Contract 4's 5-verb interface under `internal/fleet/hostprovider/<provider>/`:
-
-```go
-type HostProvider interface {
-    List(ctx context.Context) ([]Host, error)
-    Start(ctx context.Context, hostID string) error
-    Stop(ctx context.Context, hostID string) error
-    Spawn(ctx context.Context, spec HostSpec) (Host, error)
-    Terminate(ctx context.Context, hostID string) error
-}
-```
-
-See [internal/fleet/hostprovider/aws/ec2.go](internal/fleet/hostprovider/aws/ec2.go) for a complete ~150-LOC reference implementation with mockable tests.
-
----
-
-## Adding a Multi-Stack Example
-
-Add `examples/<stack>/gov.toml` and `examples/<stack>/t3.json`. The test suite (`TestAllExamplesValidate` in `internal/config/config_test.go`) automatically loads and validates every example file on CI so examples never drift out of date.
+Include what you ran, the platform, and any checks you skipped. For CLI changes, include a short before-and-after example with private names and paths removed.

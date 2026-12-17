@@ -8,4 +8,4 @@
 
 ## Reporting a Vulnerability
 
-Please report suspected security issues via GitHub Private Vulnerability Reporting on this repository rather than opening a public issue. We aim to acknowledge reports within 48 hours.
+Please [report suspected security issues privately](https://github.com/vivekkhimani/t3-gov/security/advisories/new). Remove real credentials and personal data from reproductions. We aim to acknowledge reports within 48 hours.

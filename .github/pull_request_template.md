@@ -1,10 +1,8 @@
-## Slice / Summary
-<!-- Link the slice from docs/plan.md (1 PR = 1 vertical slice) -->
+## What changes for users?
+<!-- Describe the problem and link any related issue. -->
 
-## Verification
-- [ ] `go vet ./...`
-- [ ] `go test -race -count=1 ./...`
-- [ ] `golangci-lint run ./...`
-- [ ] `make cross-build` (darwin/arm64, darwin/amd64, linux/arm64, linux/amd64)
-- [ ] `cmd/gov` has zero cloud SDK imports (`TestZeroCloudSDKImports`)
-- [ ] Checked off slice in `docs/plan.md` (if complete)
+## How did you verify it?
+<!-- List commands, platform, results, and any checks you skipped. Redact private details. -->
+
+## Compatibility and rollout
+<!-- Mention config changes, new permissions, data cleanup or rollback if relevant. Remove if unnecessary. -->

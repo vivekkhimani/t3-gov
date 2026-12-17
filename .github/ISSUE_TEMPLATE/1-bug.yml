@@ -1,0 +1,31 @@
+name: Bug report
+description: Share a reproducible problem with gov or fleetd.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. Report security problems [privately](https://github.com/vivekkhimani/t3-gov/security/advisories/new).
+        Remove tokens, paths, project names and connection strings. Never paste a full environment or process listing.
+  - type: input
+    id: version
+    attributes:
+      label: Version and platform
+      description: Include the first line of gov version or your fleetd build and OS.
+      placeholder: "gov 0.1.0, darwin/arm64"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest command or configuration that triggers the problem and any agent involved.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+      description: What should have happened? Include a short, redacted error if available.
+    validations:
+      required: true
