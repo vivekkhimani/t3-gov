@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -21,7 +22,7 @@ import (
 
 func runWorktree(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		_, _ = fmt.Fprintln(stderr, "Usage: gov wt <up|down|env|list> [flags]")
+		_, _ = fmt.Fprintln(stderr, "Usage: gov wt <up|down|env|exec|list> [flags]")
 		return 2
 	}
 
@@ -33,12 +34,12 @@ func runWorktree(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		return runWorktreeUp(ctx, subArgs, stdout, stderr)
 	case "down":
 		return runWorktreeDown(ctx, subArgs, stdout, stderr)
-	case "env":
-		return runWorktreeEnv(subArgs, stdout, stderr)
+	case "env", "exec":
+		return runWorktreeEnv(ctx, sub, subArgs, stdout, stderr)
 	case "list", "ls":
 		return runWorktreeList(subArgs, stdout, stderr)
 	default:
-		_, _ = fmt.Fprintf(stderr, "gov wt: unknown action %q (want up|down|env|list)\n", sub)
+		_, _ = fmt.Fprintf(stderr, "gov wt: unknown action %q (want up|down|env|exec|list)\n", sub)
 		return 2
 	}
 }
@@ -224,7 +225,7 @@ func runWorktreeDown(ctx context.Context, args []string, stdout, stderr io.Write
 		return 1
 	}
 
-	lock, err := store.Lock(wt.Root)
+	lock, err := store.TryDestroy(wt.Root)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
@@ -273,8 +274,8 @@ func runWorktreeDown(ctx context.Context, args []string, stdout, stderr io.Write
 	return 0
 }
 
-func runWorktreeEnv(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("wt env", flag.ContinueOnError)
+func runWorktreeEnv(ctx context.Context, sub string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("wt "+sub, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dirFlag := fs.String("dir", "", "worktree directory (default cwd)")
 	exportFmt := fs.Bool("export", false, "emit shell `export KEY=VAL` syntax")
@@ -288,12 +289,18 @@ func runWorktreeEnv(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "gov wt env: %v\n", err)
 		return 1
 	}
-	wt, _, err := resolveWorktreeContext(*dirFlag)
+	wt, cfg, err := resolveWorktreeContext(*dirFlag)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov wt env: %v\n", err)
 		return 1
 	}
 
+	lock, err := store.Use(wt.Root)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer func() { _ = lock.Close() }()
 	saved, ok, err := store.Get(wt.Root)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov wt env: %v\n", err)
@@ -307,6 +314,34 @@ func runWorktreeEnv(args []string, stdout, stderr io.Writer) int {
 	if saved.Phase != "ready" {
 		_, _ = fmt.Fprintln(stderr, "allocation is not ready; check gov wt list")
 		return 1
+	}
+	if _, checkErr := store.Reserve(wt, cfg.Plugins, saved.EnvFile, false); checkErr != nil {
+		_, _ = fmt.Fprintln(stderr, checkErr)
+		return 1
+	}
+	if sub == "exec" {
+		if fs.NArg() == 0 || *asJSON || *exportFmt {
+			_, _ = fmt.Fprintln(stderr, "usage: gov wt exec [--dir path] -- command [args...]")
+			return 2
+		}
+		cmd := exec.CommandContext(ctx, fs.Arg(0), fs.Args()[1:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
+		if *dirFlag != "" {
+			cmd.Dir = *dirFlag
+		}
+		cmd.Env = cmd.Environ()
+		for k, v := range saved.Env {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+		if runErr := cmd.Run(); runErr != nil {
+			var exit *exec.ExitError
+			if errors.As(runErr, &exit) {
+				return exit.ExitCode()
+			}
+			_, _ = fmt.Fprintln(stderr, runErr)
+			return 1
+		}
+		return 0
 	}
 	if *asJSON {
 		enc := json.NewEncoder(stdout)

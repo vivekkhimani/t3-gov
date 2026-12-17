@@ -51,6 +51,14 @@ func TestCheckoutLifecycle(t *testing.T) {
 		}
 		return st
 	}
+	execWT := func(want int) {
+		var b bytes.Buffer
+		code := runWorktree(t.Context(), []string{"exec", "--dir", root, "--", "sh", "-c", `test "$GOV_WORKTREE_ROOT" = "$PWD" && test "$GOV_PORT_BLOCK" = 0`}, &b, &b)
+		if code != want {
+			t.Fatalf("wt exec: %d %s", code, b.String())
+		}
+	}
+	execWT(1)
 	runWT(1, "down", "--destroy")
 	runWT(1, "up")
 	original := state("preparing")
@@ -58,10 +66,20 @@ func TestCheckoutLifecycle(t *testing.T) {
 	runWT(0, "up")
 	runWT(0, "down") // v0.1.0 settlement action
 	runWT(0, "env")
+	execWT(0)
 	runWT(0, "up")
 	if state("ready").Owner != original.Owner {
 		t.Fatal("changed ownership on retry")
 	}
+	held, lockErr := store.Use(root)
+	if lockErr != nil {
+		t.Fatal(lockErr)
+	}
+	runWT(1, "down", "--destroy")
+	if closeErr := held.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	state("ready")
 	write(filepath.Join(root, "gov.toml"), cfg+"port=5555\n")
 	runWT(1, "down", "--destroy")
 	state("ready")
@@ -69,6 +87,7 @@ func TestCheckoutLifecycle(t *testing.T) {
 	write(plugin, "#!/bin/sh\ncat >/dev/null\nexit 1\n")
 	runWT(1, "down", "--destroy")
 	state("deleting")
+	execWT(1)
 	runWT(1, "env")
 	write(plugin, "#!/bin/sh\ncat >/dev/null\n")
 	runWT(0, "down", "--destroy")

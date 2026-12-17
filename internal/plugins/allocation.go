@@ -15,6 +15,20 @@ import (
 // Lock serializes one checkout or service. The OS releases the lock on process exit.
 // The empty key is reserved for short state-file read/modify/write operations.
 func (s *StateStore) Lock(key string) (*os.File, error) {
+	return s.lock(key, syscall.LOCK_EX)
+}
+
+// Use keeps explicitly managed commands from racing with checkout changes.
+func (s *StateStore) Use(root string) (*os.File, error) {
+	return s.lock(root, syscall.LOCK_SH)
+}
+
+// TryDestroy refuses to wait behind active commands and then unexpectedly delete their data.
+func (s *StateStore) TryDestroy(root string) (*os.File, error) {
+	return s.lock(root, syscall.LOCK_EX|syscall.LOCK_NB)
+}
+
+func (s *StateStore) lock(key string, mode int) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return nil, err
 	}
@@ -24,7 +38,7 @@ func (s *StateStore) Lock(key string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err = syscall.Flock(int(f.Fd()), mode); err != nil {
 		_ = f.Close()
 		return nil, err
 	}

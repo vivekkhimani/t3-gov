@@ -135,7 +135,7 @@ func runVersion(ctx context.Context, args []string, stdout, stderr io.Writer, ad
 }
 
 func printUsage(w io.Writer) {
-	_, _ = fmt.Fprint(w, `gov — local resource governor for coding harnesses (T3 Code, Claude Code, Codex, Antigravity, Cursor)
+	_, _ = fmt.Fprint(w, `gov — shared development services and host diagnostics for T3 Code worktrees
 
 Usage:
   gov <command> [flags]
@@ -151,7 +151,7 @@ Commands:
   reap       Inspect (--dry-run) or terminate (--apply) PPID=1 dev orphans
   hook       <10ms PreToolUse command classifier/rewriter (pre-tool)
   install    Idempotently wire harness hooks, execpolicy rules, and PATH shims
-  wt         Provision, inspect, or tear down isolated worktree stacks (up|down|env|list)
+  wt         Prepare and use checkout resources (up|exec|env|list|down --destroy)
   mcp-mux    Multiplex stateless stdio MCP servers across harnesses (1 backend -> N clients)
 `)
 }
