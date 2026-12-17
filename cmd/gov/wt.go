@@ -14,8 +14,10 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/vivekkhimani/t3-gov/internal/config"
+	"github.com/vivekkhimani/t3-gov/internal/history"
 	"github.com/vivekkhimani/t3-gov/internal/plugins"
 	"github.com/vivekkhimani/t3-gov/internal/telemetry"
 )
@@ -31,7 +33,14 @@ func runWorktree(ctx context.Context, args []string, stdout, stderr io.Writer) i
 
 	switch sub {
 	case "up":
-		return runWorktreeUp(ctx, subArgs, stdout, stderr)
+		start := time.Now()
+		code := runWorktreeUp(ctx, subArgs, stdout, stderr)
+		d := history.Daily{Setups: 1, SetupMS: time.Since(start).Milliseconds()}
+		if code != 0 {
+			d.SetupFailures = 1
+		}
+		history.Record(d)
+		return code
 	case "down":
 		return runWorktreeDown(ctx, subArgs, stdout, stderr)
 	case "env", "exec":
@@ -334,7 +343,14 @@ func runWorktreeEnv(ctx context.Context, sub string, args []string, stdout, stde
 		for k, v := range saved.Env {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
-		if runErr := cmd.Run(); runErr != nil {
+		start := time.Now()
+		runErr := cmd.Run()
+		d := history.Daily{Commands: 1, CommandMS: time.Since(start).Milliseconds()}
+		if runErr != nil {
+			d.Failures = 1
+		}
+		history.Record(d)
+		if runErr != nil {
 			var exit *exec.ExitError
 			if errors.As(runErr, &exit) {
 				return exit.ExitCode()

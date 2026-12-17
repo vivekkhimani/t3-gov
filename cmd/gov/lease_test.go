@@ -13,6 +13,7 @@ import (
 )
 
 func TestMissingGrantNeverExecutes(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	for _, reply := range []string{"queued", "error", "granted", "unexpected"} {
 		t.Run(reply, func(t *testing.T) {
 			//nolint:usetesting // macOS temp paths exceed the Unix socket path limit

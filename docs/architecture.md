@@ -50,6 +50,8 @@ Share a cache only if the application actually uses its namespace. Isolate incom
 
 Keep cloud dependencies out of gov. The optional local daemon uses NDJSON on a user-only Unix socket. Once a lease is requested, require a valid grant before starting work. The OS schedules processes. Use [T3 workflow concurrency and step pools](https://github.com/pingdotgg/t3code/blob/v0.1.16/docs/user/workflows.md#concurrency-limits) for structured fan-out and native test runner limits for subprocesses. Use host admission only where measurements justify it.
 
+[Local history](history.md) is an optional daily summary independent of resource ownership and admission. A failed history write must not change a command result. The daemon reuses pressure observations. No additional process scans or network service are required.
+
 ## 5. Cloud progression
 
 Start with one durable T3 environment. Persist identity, repositories, worktrees, service data and gov state. Supervise startup after mounts. Verify a real provider turn and private connectivity before reporting ready. Drain, resize and reconnect to the same environment. Measure cold boot separately from warm start.

@@ -53,6 +53,10 @@ Run `make install` here and put `~/.local/bin` on the T3 server's PATH. In your 
 
 Start with [the Postgres guide](docs/worktrees.md). [Other stack examples](examples/) are starting points that need project-specific validation. [Optional command limits](docs/worktrees.md#optional-command-limits) work independently of checkout setup.
 
+## Compare your own runs
+
+Run `gov history enable` to keep 30 days of local counters. Compare complete weeks with `gov history --days 7 --offset 1` and `gov history --days 7 --offset 8`. [Local history](docs/history.md) covers setup, command failures, queue time and optional daemon pressure samples. Collection is off by default.
+
 ## Project links
 
 [Install](docs/install.md) · [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Report a bug or request a feature](https://github.com/vivekkhimani/t3-gov/issues/new/choose) · [Security](SECURITY.md) · [MIT license](LICENSE)

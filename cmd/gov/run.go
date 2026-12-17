@@ -19,11 +19,12 @@ import (
 
 	"github.com/vivekkhimani/t3-gov/internal/config"
 	"github.com/vivekkhimani/t3-gov/internal/core"
+	"github.com/vivekkhimani/t3-gov/internal/history"
 	"github.com/vivekkhimani/t3-gov/internal/osadapter"
 	"github.com/vivekkhimani/t3-gov/internal/telemetry"
 )
 
-func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Writer, adapter osadapter.OSAdapter) int {
+func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Writer, adapter osadapter.OSAdapter) (code int) {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	classFlag := fs.String("class", "default", "workload class name (e.g. backend-test, heavy-js, browser-e2e)")
@@ -40,6 +41,22 @@ func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 		return 2
 	}
 
+	start := time.Now()
+	var queued time.Time
+	d := history.Daily{Commands: 1}
+	defer func() {
+		if code != 0 {
+			d.Failures = 1
+		}
+		d.CommandMS = time.Since(start).Milliseconds()
+		if !queued.IsZero() {
+			d.Queued = 1
+			if d.WaitMS == 0 {
+				d.WaitMS = time.Since(queued).Milliseconds()
+			}
+		}
+		history.Record(d)
+	}()
 	sockPath := *sockFlag
 	if sockPath == "" {
 		sockPath, _ = config.DefaultSocketPath()
@@ -88,6 +105,9 @@ func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 			}
 			switch resp.Type {
 			case "queued":
+				if queued.IsZero() {
+					queued = time.Now()
+				}
 				var q core.QueuedNotice
 				if json.Unmarshal(resp.Result, &q) == nil {
 					_, _ = fmt.Fprintf(stderr, "[gov] queued pos=%d eta=%ds (%s)\n", q.Position, q.ETASec, q.Reason)
@@ -101,6 +121,11 @@ func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 					return 1
 				}
 				grant = &g
+				if !queued.IsZero() {
+					d.WaitMS = time.Since(queued).Milliseconds()
+					d.Queued = 1
+					queued = time.Time{}
+				}
 			case "error":
 				_, _ = fmt.Fprintf(stderr, "gov run: lease rejected: %s\n", resp.Error)
 				return 1

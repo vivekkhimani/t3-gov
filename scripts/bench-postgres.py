@@ -40,7 +40,7 @@ def trial(image, shared, pair):
             run("git", "worktree", "add", "-q", "--detach", tree, cwd=source)
 
         # Keep the user's Docker context while isolating all gov state and settings.
-        env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp,
+        env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_STATE_HOME=tmp,
                    DOCKER_CONFIG=os.environ.get("DOCKER_CONFIG", str(Path.home() / ".docker")))
 
         def gov(tree, *args):

@@ -57,6 +57,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, adapter o
 		return 0
 	case "version", "--version", "-v":
 		return runVersion(ctx, subArgs, stdout, stderr, adapter)
+	case "history":
+		return runHistory(subArgs, stdout, stderr)
 	case "doctor":
 		return runDoctor(ctx, subArgs, stdout, stderr, adapter)
 	case "init":
@@ -142,6 +144,7 @@ Usage:
 
 Commands:
   version    Print version, OS/arch, and live host memory state
+  history    Local daily measurements (enable|disable|clear, --days N --offset N --json)
   doctor     Read-only process attribution and RAM waste audit (--fix-hygiene to exclude worktrees)
   init       Auto-detect stack (Compose, Node, Python, Go, Rust, Rails) and scaffold gov.toml
   top        Live TUI grouped by harness, session, and worktree

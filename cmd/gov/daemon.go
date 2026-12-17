@@ -17,6 +17,7 @@ import (
 
 	"github.com/vivekkhimani/t3-gov/internal/config"
 	"github.com/vivekkhimani/t3-gov/internal/core"
+	"github.com/vivekkhimani/t3-gov/internal/history"
 	"github.com/vivekkhimani/t3-gov/internal/osadapter"
 )
 
@@ -62,6 +63,7 @@ func runDaemonForeground(ctx context.Context, args []string, stdout, stderr io.W
 		PIDPath:      *pidFlag,
 		ConfigLoader: config.NewLoader(userCfg, repoCfg),
 		OSAdapter:    adapter,
+		OnSample:     history.Sample,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov daemon run: %v\n", err)
