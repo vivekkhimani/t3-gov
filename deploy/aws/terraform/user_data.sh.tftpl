@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 1. Mount or initialize XFS reflink=1 data volume for instant CoW worktrees.
+/usr/local/bin/t3gov-init-xfs.sh /dev/nvme1n1 /var/lib/t3gov
+
+# 2. Fetch ephemeral Tailscale auth key from SSM Parameter Store (never embedded in user_data/state).
+TS_KEY="$(aws ssm get-parameter --region "${aws_region}" --name "${tailscale_ssm_param}" --with-decryption --query 'Parameter.Value' --output text)"
+tailscale up \
+  --authkey="$TS_KEY" \
+  --hostname="${hostname}" \
+  --advertise-tags="${tailscale_tags}" \
+  --ssh
+unset TS_KEY
+
+# 3. Export node-local OTLP collector endpoints for T3 Code + provider CLIs.
+cat >/etc/profile.d/t3gov-otel.sh <<'OTEL_EOF'
+export T3CODE_OTLP_TRACES_URL="${otlp_endpoint}/v1/traces"
+export T3CODE_OTLP_METRICS_URL="${otlp_endpoint}/v1/metrics"
+export T3CODE_OTLP_LOGS_URL="${otlp_endpoint}/v1/logs"
+export OTEL_EXPORTER_OTLP_ENDPOINT="${otlp_endpoint}"
+export CLAUDE_CODE_USE_BEDROCK=1
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+OTEL_EOF
+chmod 0644 /etc/profile.d/t3gov-otel.sh
+
+# 4. Start govd and T3 Code serve as ubuntu user services.
+su - ubuntu -c '
+  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+  if command -v gov >/dev/null 2>&1; then
+    gov daemon start || true
+  fi
+  if command -v t3 >/dev/null 2>&1; then
+    t3 service protect || true
+    nohup t3 serve --tailscale-serve >/var/log/t3-serve.log 2>&1 &
+  fi
+'

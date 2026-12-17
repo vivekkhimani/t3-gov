@@ -1,0 +1,26 @@
+# Example gov.toml for a Rust / Cargo workspace with shared target cache & POSIX jobserver
+version = 1
+
+[host]
+max_reserved_ram_ratio = 0.75
+idle_dev_server_ttl = "20m"
+max_active_dev_servers = 2
+overflow_mode = "nice"
+foreground_priority = true
+enable_make_jobserver = true
+
+[classes.cargo-build]
+match = ["cargo build", "cargo test", "cargo clippy", "cargo nextest"]
+max_concurrent = 2
+est_ram_mb = 3500
+dedup = true
+overflow_env = { CARGO_BUILD_JOBS = "4" }
+
+[classes.docker-build]
+match = ["docker build"]
+max_concurrent = 1
+est_ram_mb = 3000
+
+[plugins.cow-dir]
+dirs = ["target"]
+lockfile = "Cargo.lock"

@@ -1,0 +1,79 @@
+# Reference gov.toml for a multi-service monorepo (Next.js + FastAPI + Postgres + ClickHouse + Valkey)
+version = 1
+
+[host]
+max_reserved_ram_ratio = 0.75
+idle_dev_server_ttl = "20m"
+max_active_dev_servers = 4
+# macOS uses `nice 10` + `SIGSTOP/SIGCONT` under critical pressure (never `taskpolicy -b`).
+# Linux uses cgroups v2 cpu.weight + memory.high + freezer.
+overflow_mode = "nice"
+foreground_priority = true
+enable_make_jobserver = true
+
+[classes.browser-e2e]
+match = ["playwright", "test-storybook"]
+max_concurrent = 1
+est_ram_mb = 3500
+dedup = true
+env = { PLAYWRIGHT_WORKERS = "2" }
+
+[classes.docker-build]
+match = ["docker build", "docker compose build", "docker-compose build"]
+max_concurrent = 1
+est_ram_mb = 3000
+
+[classes.heavy-js]
+match = ["next build", "npm run lint", "npm run typecheck", "npm ci"]
+max_concurrent = 2
+est_ram_mb = 2500
+dedup = true
+overflow_env = { NODE_OPTIONS = "--max-old-space-size=2048" }
+
+[classes.backend-test]
+match = ["pytest", "pre-commit run"]
+max_concurrent = 2
+est_ram_mb = 2000
+dedup = true
+overflow_rewrite_flags = { "-n auto" = "-n 2" }
+
+[classes.compose-guard]
+match = ["docker compose up", "docker-compose up"]
+action = "redirect"
+message = "Shared data plane is managed by govd. Run `gov wt up` / `gov wt env` for your isolated worktree DBs and ports instead of duplicating compose stacks."
+
+# Pluggable StackPlugins (Contract 3)
+[plugins.compose-shared]
+file = "docker-compose.yml"
+sandbox_overlay = "docker-compose.sandbox.yml"
+services = ["postgres", "clickhouse", "valkey", "analytics-postgres"]
+
+[plugins.pg-template]
+host = "127.0.0.1"
+port = 5432
+user = "postgres"
+template_db = "app_tpl"
+migrations_dir = "backend/migrations"
+migrate_cmd = "cd backend && uv run alembic upgrade head"
+strategy = "FILE_COPY"
+
+[plugins.clickhouse-db]
+host = "127.0.0.1"
+http_port = 8123
+native_port = 9000
+max_memory_usage = "2G"
+migrations_dir = "backend/migrations/clickhouse"
+
+[plugins.valkey-prefix]
+host = "127.0.0.1"
+port = 6379
+env_var = "VALKEY_KEY_PREFIX"
+
+[plugins.cow-dir]
+dirs = ["node_modules"]
+lockfile = "package-lock.json"
+
+[plugins.local-proxy]
+domain = "monorepo.localhost"
+ports = { frontend = 13000, backend = 18000, storybook = 16006, worker = 18100 }
+wake_on_hit = true

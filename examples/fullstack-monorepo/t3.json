@@ -1,0 +1,27 @@
+{
+  "scripts": [
+    {
+      "id": "gov-wt-up",
+      "name": "Provision Isolated Worktree Stack",
+      "command": "gov wt up",
+      "icon": "configure",
+      "runOnWorktreeCreate": true
+    },
+    {
+      "id": "gov-wt-down",
+      "name": "Teardown Worktree Stack",
+      "command": "gov wt down",
+      "icon": "configure",
+      "runOnWorktreeCreate": false,
+      "stopOnSettle": true,
+      "runOnSettle": true
+    },
+    {
+      "id": "gov-doctor",
+      "name": "Audit Local RAM & Harnesses",
+      "command": "gov doctor",
+      "icon": "debug",
+      "runOnWorktreeCreate": false
+    }
+  ]
+}

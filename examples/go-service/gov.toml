@@ -1,0 +1,36 @@
+# Example gov.toml for a Go microservice with Postgres integration tests
+version = 1
+
+[host]
+max_reserved_ram_ratio = 0.75
+idle_dev_server_ttl = "20m"
+max_active_dev_servers = 4
+overflow_mode = "nice"
+foreground_priority = true
+enable_make_jobserver = true
+
+[classes.go-test]
+match = ["go test", "golangci-lint"]
+max_concurrent = 2
+est_ram_mb = 1800
+dedup = true
+overflow_env = { GOMAXPROCS = "4" }
+
+[classes.docker-build]
+match = ["docker build"]
+max_concurrent = 1
+est_ram_mb = 2500
+
+[plugins.pg-template]
+host = "127.0.0.1"
+port = 5432
+user = "postgres"
+template_db = "gosvc_tpl"
+migrations_dir = "migrations"
+migrate_cmd = "go run ./cmd/migrate up"
+strategy = "FILE_COPY"
+
+[plugins.local-proxy]
+domain = "gosvc.localhost"
+ports = { api = 18080 }
+wake_on_hit = true

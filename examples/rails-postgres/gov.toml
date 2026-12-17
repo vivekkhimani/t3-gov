@@ -1,0 +1,50 @@
+# Example gov.toml for a Ruby on Rails + PostgreSQL + Valkey application
+version = 1
+
+[host]
+max_reserved_ram_ratio = 0.75
+idle_dev_server_ttl = "20m"
+max_active_dev_servers = 4
+overflow_mode = "nice"
+foreground_priority = true
+enable_make_jobserver = true
+
+[classes.rails-test]
+match = ["bundle exec rspec", "bin/rails test", "bundle exec rubocop"]
+max_concurrent = 2
+est_ram_mb = 2200
+dedup = true
+overflow_env = { PARALLEL_TEST_PROCESSORS = "2" }
+
+[classes.assets]
+match = ["bin/rails assets:precompile", "yarn build"]
+max_concurrent = 1
+est_ram_mb = 2500
+
+[classes.compose-guard]
+match = ["docker compose up", "docker-compose up"]
+action = "redirect"
+message = "Shared Postgres & Valkey are managed by govd. Run `gov wt up` for an isolated per-worktree database."
+
+[plugins.compose-shared]
+file = "docker-compose.yml"
+services = ["postgres", "valkey"]
+
+[plugins.pg-template]
+host = "127.0.0.1"
+port = 5432
+user = "postgres"
+template_db = "rails_app_tpl"
+migrations_dir = "db/migrate"
+migrate_cmd = "bin/rails db:migrate"
+strategy = "FILE_COPY"
+
+[plugins.valkey-prefix]
+host = "127.0.0.1"
+port = 6379
+env_var = "REDIS_NAMESPACE"
+
+[plugins.local-proxy]
+domain = "railsapp.localhost"
+ports = { web = 13000 }
+wake_on_hit = true

@@ -1,0 +1,91 @@
+# Node OpenTelemetry Collector configuration for t3-gov AWS cloud workers.
+# Targets otel/opentelemetry-collector-contrib:0.163.1 (pinned).
+#
+# Ingests:
+#   - T3 Code native OTLP (T3CODE_OTLP_*_URL)
+#   - Claude Code telemetry (CLAUDE_CODE_ENABLE_TELEMETRY=1)
+#   - Codex CLI telemetry ([otel])
+#   - Host CPU / memory / disk / network metrics (hostmetrics)
+#
+# Exports:
+#   - Langfuse v3 / Grafana OTLP/HTTP (Cost per Merged PR tagged by git.branch)
+#   - AWS CloudWatch Logs / EMF (runaway loop & spend kill-switch alarms)
+
+extensions:
+  file_storage:
+    directory: /var/lib/otelcol/queue
+    create_directory: true
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+      http:
+        endpoint: 127.0.0.1:4318
+
+  hostmetrics:
+    collection_interval: 30s
+    scrapers:
+      cpu: {}
+      memory: {}
+      disk: {}
+      filesystem: {}
+      network: {}
+
+processors:
+  # Memory safety is non-negotiable: memory_limiter MUST be first in every pipeline.
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 100
+
+  # Consistent resource enrichment across traces, metrics, and logs.
+  resource_detection:
+    detectors: [env, system, ec2]
+    timeout: 2s
+    override: false
+
+exporters:
+  # FinOps / Cost per Merged PR sink (Langfuse v3 or Grafana Cloud OTLP/HTTP).
+  otlp_http/finops:
+    endpoint: "${env:T3GOV_FINOPS_OTLP_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:T3GOV_FINOPS_OTLP_TOKEN}"
+    sending_queue:
+      enabled: true
+      storage: file_storage
+      batch: {}
+
+  # AWS CloudWatch EMF metrics for runaway spend & inference-loop kill-switch alarms.
+  awsemf/cloudwatch:
+    namespace: "T3Gov/CloudFleet"
+    log_group_name: "/t3-gov/fleet/metrics"
+    region: "${env:AWS_REGION}"
+    dimension_rollup_option: NoDimensionRollup
+    resource_to_telemetry_conversion:
+      enabled: true
+
+  # Structured GenAI & agent audit logs to CloudWatch Logs.
+  awscloudwatchlogs/audit:
+    log_group_name: "/t3-gov/fleet/genai-audit"
+    log_stream_name: "${env:HOSTNAME}"
+    region: "${env:AWS_REGION}"
+
+service:
+  extensions: [file_storage]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection]
+      exporters: [otlp_http/finops]
+
+    metrics:
+      receivers: [otlp, hostmetrics]
+      processors: [memory_limiter, resource_detection]
+      exporters: [otlp_http/finops, awsemf/cloudwatch]
+
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection]
+      exporters: [otlp_http/finops, awscloudwatchlogs/audit]

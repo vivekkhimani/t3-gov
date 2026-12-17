@@ -1,0 +1,33 @@
+# Binaries
+/bin/
+/dist/
+/gov
+/govd
+/fleetd
+
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local agent overrides
+.claude/settings.local.json
+
+# Terraform (reusable module: never commit local plugin cache or state)
+**/.terraform/
+**/.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example

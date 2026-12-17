@@ -1,0 +1,129 @@
+version: 2
+
+project_name: t3-gov
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: gov
+    main: ./cmd/gov
+    binary: gov
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.ShortCommit}}
+      - -X main.buildDate={{.CommitDate}}
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - arm64
+      - amd64
+
+  - id: fleetd
+    main: ./cmd/fleetd
+    binary: fleetd
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.ShortCommit}}
+      - -X main.buildDate={{.CommitDate}}
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - arm64
+      - amd64
+
+universal_binaries:
+  - id: gov-darwin-universal
+    ids: [gov]
+    replace: false
+    name_template: gov
+
+archives:
+  - id: gov-archive
+    ids: [gov, gov-darwin-universal]
+    formats: [tar.gz]
+    name_template: "gov_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - SECURITY.md
+      - skills/local-resources/SKILL.md
+
+  - id: fleetd-archive
+    ids: [fleetd]
+    formats: [tar.gz]
+    name_template: "fleetd_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - SECURITY.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+sboms:
+  - artifacts: archive
+
+nfpms:
+  - id: gov-packages
+    package_name: t3-gov
+    ids: [gov]
+    vendor: t3-gov
+    homepage: https://github.com/vivekkhimani/t3-gov
+    maintainer: Vivek Khimani <vivekkhimani@users.noreply.github.com>
+    description: Local resource governor and pluggable stack broker for parallel coding agents
+    license: MIT
+    formats:
+      - deb
+      - rpm
+      - apk
+    bindir: /usr/local/bin
+
+  - id: fleetd-packages
+    package_name: t3-fleetd
+    ids: [fleetd]
+    vendor: t3-gov
+    homepage: https://github.com/vivekkhimani/t3-gov
+    maintainer: Vivek Khimani <vivekkhimani@users.noreply.github.com>
+    description: Optional Plane 3 cloud fleet autoscaler and pull worker for t3-gov
+    license: MIT
+    formats:
+      - deb
+      - rpm
+      - apk
+    bindir: /usr/local/bin
+
+brews:
+  - name: t3-gov
+    ids: [gov-archive]
+    repository:
+      owner: vivekkhimani
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: Formula
+    homepage: https://github.com/vivekkhimani/t3-gov
+    description: Local resource governor and pluggable stack broker for parallel coding agents
+    license: MIT
+    skip_upload: "{{ if not .Env.HOMEBREW_TAP_GITHUB_TOKEN }}true{{ else }}auto{{ end }}"
+    install: |
+      bin.install "gov"
+    test: |
+      assert_match "gov", shell_output("#{bin}/gov version")
+
+changelog:
+  use: github-native
+
+release:
+  prerelease: auto

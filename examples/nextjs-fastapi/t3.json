@@ -1,0 +1,20 @@
+{
+  "scripts": [
+    {
+      "id": "gov-wt-up",
+      "name": "Provision Isolated Worktree",
+      "command": "gov wt up",
+      "icon": "configure",
+      "runOnWorktreeCreate": true
+    },
+    {
+      "id": "gov-wt-down",
+      "name": "Teardown Worktree",
+      "command": "gov wt down",
+      "icon": "configure",
+      "runOnWorktreeCreate": false,
+      "stopOnSettle": true,
+      "runOnSettle": true
+    }
+  ]
+}

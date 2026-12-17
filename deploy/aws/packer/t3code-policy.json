@@ -1,0 +1,26 @@
+{
+  "connect": {
+    "enabled": false
+  },
+  "telemetry": {
+    "enabled": false
+  },
+  "storageCleanup": {
+    "enabled": true,
+    "deleteOnMergedPR": true,
+    "deleteOnSettledDays": 0
+  },
+  "limits": {
+    "providers": {
+      "idleCompaction": "before-cache-expires",
+      "instances": {
+        "claude": {
+          "environment": {
+            "CLAUDE_CODE_USE_BEDROCK": "1",
+            "CLAUDE_CODE_ENABLE_TELEMETRY": "1"
+          }
+        }
+      }
+    }
+  }
+}

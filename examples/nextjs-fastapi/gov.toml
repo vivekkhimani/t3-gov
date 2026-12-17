@@ -1,0 +1,63 @@
+# Example gov.toml for a Next.js + FastAPI + Postgres + Valkey monorepo
+version = 1
+
+[host]
+max_reserved_ram_ratio = 0.75
+idle_dev_server_ttl = "20m"
+max_active_dev_servers = 4
+overflow_mode = "nice"
+foreground_priority = true
+enable_make_jobserver = true
+
+[classes.browser-e2e]
+match = ["playwright", "cypress"]
+max_concurrent = 1
+est_ram_mb = 3500
+dedup = true
+env = { PLAYWRIGHT_WORKERS = "2" }
+
+[classes.heavy-js]
+match = ["next build", "npm run lint", "npm run typecheck", "pnpm build", "npm ci"]
+max_concurrent = 2
+est_ram_mb = 2400
+dedup = true
+overflow_env = { NODE_OPTIONS = "--max-old-space-size=2048" }
+
+[classes.backend-test]
+match = ["pytest", "ruff check"]
+max_concurrent = 2
+est_ram_mb = 1800
+dedup = true
+overflow_rewrite_flags = { "-n auto" = "-n 2" }
+
+[classes.compose-guard]
+match = ["docker compose up", "docker-compose up"]
+action = "redirect"
+message = "Shared Postgres & Valkey are managed by govd. Run `gov wt up` / `gov wt env` for your isolated worktree DB and ports."
+
+[plugins.compose-shared]
+file = "docker-compose.yml"
+services = ["postgres", "valkey"]
+
+[plugins.pg-template]
+host = "127.0.0.1"
+port = 5432
+user = "postgres"
+template_db = "app_tpl"
+migrations_dir = "backend/alembic/versions"
+migrate_cmd = "cd backend && uv run alembic upgrade head"
+strategy = "FILE_COPY"
+
+[plugins.valkey-prefix]
+host = "127.0.0.1"
+port = 6379
+env_var = "REDIS_KEY_PREFIX"
+
+[plugins.cow-dir]
+dirs = ["node_modules"]
+lockfile = "package-lock.json"
+
+[plugins.local-proxy]
+domain = "app.localhost"
+ports = { frontend = 13000, backend = 18000 }
+wake_on_hit = true
