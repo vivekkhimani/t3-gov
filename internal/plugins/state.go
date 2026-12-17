@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -201,4 +202,38 @@ func MergeEnv(dst, src map[string]string) map[string]string {
 	}
 	maps.Copy(dst, src)
 	return dst
+}
+
+var validEnvKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ApplyEnvMap duplicates plugin-emitted env vars onto project-specific variable names
+// declared in `[plugins.<name>].env_map` (for example `POSTGRES_DB = "PGDATABASE"`).
+// Unknown source keys or invalid target variable names fail visibly so apps never
+// fall back to a default database silently.
+func ApplyEnvMap(env map[string]string, cfg PluginConfig) (map[string]string, error) {
+	mapping := cfg.StringMap("env_map")
+	if len(mapping) == 0 {
+		return env, nil
+	}
+	out := make(map[string]string, len(env)+len(mapping))
+	maps.Copy(out, env)
+
+	keys := make([]string, 0, len(mapping))
+	for dst := range mapping {
+		keys = append(keys, dst)
+	}
+	sort.Strings(keys)
+
+	for _, dst := range keys {
+		src := mapping[dst]
+		if !validEnvKeyRe.MatchString(dst) {
+			return nil, fmt.Errorf("env_map: invalid target variable name %q", dst)
+		}
+		val, ok := env[src]
+		if !ok {
+			return nil, fmt.Errorf("env_map: source key %q not emitted by plugin (cannot populate %q)", src, dst)
+		}
+		out[dst] = val
+	}
+	return out, nil
 }

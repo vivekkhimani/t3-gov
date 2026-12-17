@@ -170,7 +170,12 @@ func runWorktreeUp(ctx context.Context, args []string, stdout, stderr io.Writer)
 			_, _ = fmt.Fprintf(stderr, "gov wt up (%s provision): %v\n", plug.Name(), err)
 			return 1
 		}
-		mergedEnv = plugins.MergeEnv(mergedEnv, res.Env)
+		mappedEnv, err := plugins.ApplyEnvMap(res.Env, pCfg)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "gov wt up (%s): %v\n", plug.Name(), err)
+			return 1
+		}
+		mergedEnv = plugins.MergeEnv(mergedEnv, mappedEnv)
 		saved.Completed = max(saved.Completed, i+1)
 		if err := store.Upsert(saved); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)

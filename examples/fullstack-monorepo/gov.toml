@@ -53,6 +53,7 @@ template_db = "app_tpl"
 migrations_dir = "backend/migrations"
 migrate_cmd = "cd backend && uv run alembic upgrade head"
 strategy = "FILE_COPY"
+env_map = { POSTGRES_HOST = "PGHOST", POSTGRES_PORT = "PGPORT", POSTGRES_DB = "PGDATABASE", POSTGRES_USER = "PGUSER" }
 
 [plugins.clickhouse-db]
 host = "127.0.0.1"

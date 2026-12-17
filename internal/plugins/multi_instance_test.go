@@ -51,3 +51,58 @@ func TestMultiInstancePGTemplateResolution(t *testing.T) {
 		t.Errorf("secondary pg env unexpected: %+v", envAll)
 	}
 }
+
+func TestApplyEnvMap(t *testing.T) {
+	t.Parallel()
+
+	base := map[string]string{
+		"PGHOST":       "127.0.0.1",
+		"PGPORT":       "5432",
+		"PGUSER":       "postgres",
+		"PGDATABASE":   "wt_feat_a",
+		"DATABASE_URL": "postgresql://postgres:postgres@127.0.0.1:5432/wt_feat_a",
+	}
+
+	t.Run("maps valid keys", func(t *testing.T) {
+		t.Parallel()
+		cfg := PluginConfig{
+			"env_map": map[string]any{
+				"POSTGRES_HOST": "PGHOST",
+				"POSTGRES_PORT": "PGPORT",
+				"POSTGRES_DB":   "PGDATABASE",
+				"POSTGRES_USER": "PGUSER",
+			},
+		}
+		got, err := ApplyEnvMap(base, cfg)
+		if err != nil {
+			t.Fatalf("ApplyEnvMap: %v", err)
+		}
+		if got["POSTGRES_DB"] != "wt_feat_a" || got["POSTGRES_HOST"] != "127.0.0.1" || got["PGDATABASE"] != "wt_feat_a" {
+			t.Fatalf("unexpected mapped env: %+v", got)
+		}
+	})
+
+	t.Run("rejects unknown source key visibly", func(t *testing.T) {
+		t.Parallel()
+		cfg := PluginConfig{
+			"env_map": map[string]any{
+				"POSTGRES_DB": "PGDATABSE", // intentional typo
+			},
+		}
+		if _, err := ApplyEnvMap(base, cfg); err == nil {
+			t.Fatal("expected error for unknown source key")
+		}
+	})
+
+	t.Run("rejects invalid destination variable name", func(t *testing.T) {
+		t.Parallel()
+		cfg := PluginConfig{
+			"env_map": map[string]any{
+				"BAD-NAME": "PGDATABASE",
+			},
+		}
+		if _, err := ApplyEnvMap(base, cfg); err == nil {
+			t.Fatal("expected error for invalid env key")
+		}
+	})
+}

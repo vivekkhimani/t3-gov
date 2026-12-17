@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -115,6 +116,33 @@ func (c PluginConfig) StringIntMap(key string) map[string]int {
 		}
 	}
 	return out
+}
+
+// StringMap returns a map[string]string config field (e.g. env_map = { POSTGRES_DB = "PGDATABASE" }).
+func (c PluginConfig) StringMap(key string) map[string]string {
+	if c == nil {
+		return nil
+	}
+	switch raw := c[key].(type) {
+	case map[string]string:
+		if len(raw) == 0 {
+			return nil
+		}
+		return maps.Clone(raw)
+	case map[string]any:
+		if len(raw) == 0 {
+			return nil
+		}
+		out := make(map[string]string, len(raw))
+		for k, v := range raw {
+			if s, ok := v.(string); ok {
+				out[k] = s
+			}
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 // ProvisionResult describes artifacts and env vars produced by a plugin's Provision call.
