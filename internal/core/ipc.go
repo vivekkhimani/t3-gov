@@ -157,14 +157,17 @@ func recoverStaleSocket(ctx context.Context, socketPath string) error {
 	if _, err := os.Lstat(socketPath); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	// Probe the existing socket; if a live daemon accepts, refuse to clobber it.
+	// Probe the existing socket with a Ping RPC; if a live govd answers, refuse to clobber it.
 	dialCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
-	var d net.Dialer
-	conn, err := d.DialContext(dialCtx, "unix", socketPath)
+	client, err := Dial(dialCtx, socketPath)
 	if err == nil {
-		_ = conn.Close()
-		return ErrDaemonAlreadyRunning
+		_ = client.conn.SetDeadline(time.Now().Add(200 * time.Millisecond))
+		resp, pingErr := client.Call(RPCRequest{ID: "probe", Method: MethodPing})
+		_ = client.Close()
+		if pingErr == nil && resp.Type == "ok" {
+			return ErrDaemonAlreadyRunning
+		}
 	}
 	// Socket is stale (e.g. unclean SIGKILL) — remove it safely.
 	if rmErr := os.Remove(socketPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {

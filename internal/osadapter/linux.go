@@ -4,8 +4,13 @@ package osadapter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"time"
 )
 
@@ -62,10 +67,81 @@ func (a *LinuxAdapter) MemoryState(ctx context.Context) (MemorySnapshot, error) 
 	return buildLinuxSnapshot(info, psi, now()), nil
 }
 
-// ApplyThrottle is stubbed in Slice 0 (implemented via cgroups v2 in Slice 5).
-func (a *LinuxAdapter) ApplyThrottle(_ int, _ ThrottleTier) error {
-	return ErrNotImplemented
+// ApplyThrottle adjusts priority or freeze state for a process group on Linux.
+// Uses cgroups v2 (cpu.weight / cgroup.freeze) when a writable user cgroup path
+// is available, falling back cleanly to setpriority / SIGSTOP / SIGCONT.
+func (a *LinuxAdapter) ApplyThrottle(pgid int, tier ThrottleTier) error {
+	if pgid <= 0 {
+		return fmt.Errorf("invalid pgid %d", pgid)
+	}
+
+	if cgDir := findWritableCgroupDir(pgid); cgDir != "" {
+		switch tier {
+		case TierNormal:
+			_ = os.WriteFile(filepath.Join(cgDir, "cpu.weight"), []byte("100"), 0o600)
+			_ = os.WriteFile(filepath.Join(cgDir, "cgroup.freeze"), []byte("0"), 0o600)
+			return nil
+		case TierBackground:
+			if err := os.WriteFile(filepath.Join(cgDir, "cpu.weight"), []byte("20"), 0o600); err == nil {
+				return nil
+			}
+		case TierPause:
+			if err := os.WriteFile(filepath.Join(cgDir, "cgroup.freeze"), []byte("1"), 0o600); err == nil {
+				return nil
+			}
+		case TierResume:
+			if err := os.WriteFile(filepath.Join(cgDir, "cgroup.freeze"), []byte("0"), 0o600); err == nil {
+				return nil
+			}
+		}
+	}
+
+	switch tier {
+	case TierNormal:
+		return ignoreESRCHLinux(syscall.Setpriority(syscall.PRIO_PGRP, pgid, 0))
+	case TierBackground:
+		return ignoreESRCHLinux(syscall.Setpriority(syscall.PRIO_PGRP, pgid, 10))
+	case TierPause:
+		return ignoreESRCHLinux(syscall.Kill(-pgid, syscall.SIGSTOP))
+	case TierResume:
+		return ignoreESRCHLinux(syscall.Kill(-pgid, syscall.SIGCONT))
+	default:
+		return fmt.Errorf("unknown throttle tier %q", tier)
+	}
 }
+
+func findWritableCgroupDir(pid int) string {
+	//nolint:gosec // reading kernel procfs cgroup path for tracked pgid
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+	if err != nil {
+		return ""
+	}
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		// cgroups v2 unified hierarchy line: "0::/user.slice/..."
+		rel, ok := strings.CutPrefix(strings.TrimSpace(line), "0::")
+		if !ok || rel == "" || rel == "/" {
+			continue
+		}
+		dir := filepath.Join("/sys/fs/cgroup", strings.TrimPrefix(rel, "/"))
+		if fi, statErr := os.Stat(filepath.Join(dir, "cgroup.freeze")); statErr == nil && !fi.IsDir() {
+			// Ensure we only mutate a dedicated gov sub-cgroup, never the whole user session slice!
+			if strings.Contains(dir, "t3gov") || strings.Contains(dir, "gov-slot-") {
+				return dir
+			}
+		}
+	}
+	return ""
+}
+
+func ignoreESRCHLinux(err error) error {
+	if errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	return err
+}
+
+// unused import guard if strconv only used in future cgroup helpers
+var _ = strconv.Itoa
 
 // CowClone is stubbed in Slice 0 (implemented via XFS/Btrfs reflink in Slice 8).
 func (a *LinuxAdapter) CowClone(_, _ string) error {

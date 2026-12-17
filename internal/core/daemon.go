@@ -43,11 +43,13 @@ type DaemonOptions struct {
 }
 
 // Daemon manages the govd Unix socket server, PID file, cached memory state,
-// scheduler, and hot-reloaded configuration.
+// scheduler, watchdog, jobserver, and hot-reloaded configuration.
 type Daemon struct {
 	opts      DaemonOptions
 	server    *IPCServer
 	scheduler *Scheduler
+	watchdog  *Watchdog
+	jobserver *Jobserver
 	startedAt time.Time
 
 	memMu      sync.RWMutex
@@ -81,10 +83,19 @@ func NewDaemon(opts DaemonOptions) (*Daemon, error) {
 		opts.ConfigLoader = config.NewLoader(userPath, "")
 	}
 	if opts.MemPollEvery <= 0 {
-		opts.MemPollEvery = 2 * time.Second
+		opts.MemPollEvery = 1 * time.Second
 	}
 	if opts.StatsPath == "" {
 		opts.StatsPath, _ = DefaultStatsPath()
+	}
+	if opts.OnReap == nil {
+		opts.OnReap = func(lease *ActiveLease) {
+			if lease != nil && lease.PGID > 0 {
+				go func(pgid int) {
+					_ = ReapPGID(pgid, DefaultReapGrace)
+				}(lease.PGID)
+			}
+		}
 	}
 
 	d := &Daemon{
@@ -98,6 +109,7 @@ func NewDaemon(opts DaemonOptions) (*Daemon, error) {
 		NewRSSLearner(opts.StatsPath),
 		NewDedupRegistry(),
 	)
+	d.watchdog = NewWatchdog(d.scheduler, opts.OSAdapter)
 	d.server = NewIPCServer(opts.SocketPath, d.handleRPC, d.onConnClose)
 	return d, nil
 }
@@ -136,7 +148,15 @@ func (d *Daemon) Start(ctx context.Context) error {
 	if err := d.server.Listen(ctx); err != nil {
 		return err
 	}
+	if d.currentConfig().Host.EnableMakeJobserver {
+		fifoPath := filepath.Join(filepath.Dir(d.opts.SocketPath), "jobserver.fifo")
+		if js, jsErr := StartJobserver(fifoPath, 0); jsErr == nil {
+			d.jobserver = js
+			d.scheduler.SetJobserverFIFOProvider(d.jobserver.Path)
+		}
+	}
 	if err := writePIDFile(d.opts.PIDPath, os.Getpid()); err != nil {
+		_ = d.jobserver.Close()
 		_ = d.server.Close()
 		return err
 	}
@@ -171,6 +191,7 @@ func (d *Daemon) Shutdown() error {
 		close(d.shutdownCh)
 		err = d.server.Close()
 		d.wg.Wait()
+		_ = d.jobserver.Close()
 		_ = os.Remove(d.opts.PIDPath)
 	})
 	return err
@@ -230,6 +251,7 @@ func (d *Daemon) memRefreshLoop(ctx context.Context) {
 				d.memMu.Lock()
 				d.memSnap = snap
 				d.memMu.Unlock()
+				d.watchdog.Evaluate(snap)
 				d.scheduler.WakeQueue()
 			}
 		}

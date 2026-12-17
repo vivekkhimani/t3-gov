@@ -334,10 +334,7 @@ func TestPlatformAdapterLiveSmoke(t *testing.T) {
 		t.Fatalf("unexpected Pressure: %q", snap.Pressure)
 	}
 
-	// Throttle and CowClone remain stubbed until Slices 5 and 8.
-	if err := adapter.ApplyThrottle(12345, TierBackground); !errors.Is(err, ErrNotImplemented) {
-		t.Fatalf("ApplyThrottle = %v, want ErrNotImplemented", err)
-	}
+	// CowClone remains stubbed until Slice 8.
 	if err := adapter.CowClone("/src", "/dst"); !errors.Is(err, ErrNotImplemented) {
 		t.Fatalf("CowClone = %v, want ErrNotImplemented", err)
 	}

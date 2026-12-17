@@ -66,7 +66,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, adapter o
 	case "status":
 		return runStatus(ctx, subArgs, stdout, stderr)
 	case "run":
-		return notImplemented(stderr, sub, "Slice 5 (setpgid lease runner)")
+		return runWrappedCommand(ctx, subArgs, stdout, stderr, adapter)
 	case "hook":
 		return notImplemented(stderr, sub, "Slice 6 (<10ms PreToolUse rewriter)")
 	case "install":
@@ -147,7 +147,7 @@ Commands:
   top        Live TUI grouped by harness, session, and worktree (Slice 2)
   daemon     Manage govd local resource governor daemon (start|stop|status|run)
   status     Query live govd daemon status (<5ms over govd.sock)
-  run        Execute a command under a govd lease & setpgid group (Slice 5)
+  run        Execute a command under a govd lease & setpgid process group
   hook       <10ms PreToolUse command classifier/rewriter (Slice 6)
   install    Wire harness hooks, rules, and PATH shims (Slice 6)
   wt         Provision, inspect, or tear down worktree stacks (Slice 7)

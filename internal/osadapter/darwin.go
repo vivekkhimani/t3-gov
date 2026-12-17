@@ -4,10 +4,12 @@ package osadapter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -87,10 +89,31 @@ func (a *DarwinAdapter) MemoryState(ctx context.Context) (MemorySnapshot, error)
 	return buildDarwinSnapshot(totalBytes, vm, swapTotal, swapUsed, pressure, now()), nil
 }
 
-// ApplyThrottle is stubbed in Slice 0 (Release 1 is strictly read-only).
-// Slice 5 implements nice 10 + SIGSTOP/SIGCONT (never taskpolicy -b).
-func (a *DarwinAdapter) ApplyThrottle(_ int, _ ThrottleTier) error {
-	return ErrNotImplemented
+// ApplyThrottle adjusts priority or pause state for a process group on macOS.
+// Uses nice 10 ("background") and SIGSTOP/SIGCONT ("pause"/"resume") — NEVER taskpolicy -b!
+func (a *DarwinAdapter) ApplyThrottle(pgid int, tier ThrottleTier) error {
+	if pgid <= 0 {
+		return fmt.Errorf("invalid pgid %d", pgid)
+	}
+	switch tier {
+	case TierNormal:
+		return ignoreESRCH(syscall.Setpriority(syscall.PRIO_PGRP, pgid, 0))
+	case TierBackground:
+		return ignoreESRCH(syscall.Setpriority(syscall.PRIO_PGRP, pgid, 10))
+	case TierPause:
+		return ignoreESRCH(syscall.Kill(-pgid, syscall.SIGSTOP))
+	case TierResume:
+		return ignoreESRCH(syscall.Kill(-pgid, syscall.SIGCONT))
+	default:
+		return fmt.Errorf("unknown throttle tier %q", tier)
+	}
+}
+
+func ignoreESRCH(err error) error {
+	if errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	return err
 }
 
 // CowClone is stubbed in Slice 0 (implemented via APFS clonefile / cp -Rc in Slice 8).

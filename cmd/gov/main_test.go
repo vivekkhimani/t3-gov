@@ -84,7 +84,7 @@ func TestSubcommandRouting(t *testing.T) {
 
 	adapter := fakeOSAdapter{}
 
-	for _, sub := range []string{"hook", "run", "wt", "install", "mcp-mux"} {
+	for _, sub := range []string{"hook", "wt", "install", "mcp-mux"} {
 		t.Run("stub "+sub, func(t *testing.T) {
 			t.Parallel()
 			var out, errBuf bytes.Buffer
