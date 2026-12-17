@@ -7,7 +7,7 @@
 ## Progress Tracker
 
 ### Release 1 — Read-Only Local Telemetry & Diagnostics (Zero Risk)
-- [ ] **Slice 0:** Go Repo Bootstrap, CLI Skeleton, `OSAdapter` Contract & CI
+- [x] **Slice 0:** Go Repo Bootstrap, CLI Skeleton, `OSAdapter` Contract & CI
 - [ ] **Slice 1:** `gov doctor` — Process Attribution & RAM Waste Auditor
 - [ ] **Slice 2:** `gov top` — Live TUI Grouped by Harness, Session & Worktree
 

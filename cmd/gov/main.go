@@ -1,0 +1,157 @@
+// Command gov is the local CLI and daemon entrypoint for t3-gov.
+//
+// Plane separation invariant (CLAUDE.md #2): cmd/gov MUST compile with zero
+// cloud SDK or Terraform dependencies.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"runtime"
+	"time"
+
+	"github.com/vivekkhimani/t3-gov/internal/osadapter"
+)
+
+// Populated at build time via -ldflags.
+var (
+	version   = "dev"
+	commit    = "none"
+	buildDate = "unknown"
+)
+
+type versionReport struct {
+	Version    string  `json:"version"`
+	Commit     string  `json:"commit"`
+	BuildDate  string  `json:"build_date"`
+	OS         string  `json:"os"`
+	Arch       string  `json:"arch"`
+	GoVersion  string  `json:"go_version"`
+	TotalGB    float64 `json:"total_gb"`
+	AvailGB    float64 `json:"avail_gb"`
+	UsedGB     float64 `json:"used_gb"`
+	SwapUsedGB float64 `json:"swap_used_gb"`
+	Pressure   string  `json:"pressure"`
+}
+
+func main() {
+	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, osadapter.New()))
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer, adapter osadapter.OSAdapter) int {
+	if len(args) == 0 {
+		printUsage(stderr)
+		return 2
+	}
+
+	sub := args[0]
+	subArgs := args[1:]
+
+	switch sub {
+	case "-h", "--help", "help":
+		printUsage(stdout)
+		return 0
+	case "version", "--version", "-v":
+		return runVersion(ctx, subArgs, stdout, stderr, adapter)
+	case "doctor":
+		return notImplemented(stderr, sub, "Slice 1 (read-only RAM waste auditor)")
+	case "top":
+		return notImplemented(stderr, sub, "Slice 2 (live cross-harness TUI)")
+	case "daemon":
+		return notImplemented(stderr, sub, "Slice 3 (govd daemon & Unix socket IPC)")
+	case "run":
+		return notImplemented(stderr, sub, "Slice 5 (setpgid lease runner)")
+	case "hook":
+		return notImplemented(stderr, sub, "Slice 6 (<10ms PreToolUse rewriter)")
+	case "install":
+		return notImplemented(stderr, sub, "Slice 6 (harness hook & shim installer)")
+	case "wt":
+		return notImplemented(stderr, sub, "Slice 7 (worktree StackPlugin broker)")
+	case "mcp-mux":
+		return notImplemented(stderr, sub, "Slice 9 (shared stdio MCP multiplexer)")
+	default:
+		_, _ = fmt.Fprintf(stderr, "gov: unknown subcommand %q\n\n", sub)
+		printUsage(stderr)
+		return 2
+	}
+}
+
+func runVersion(ctx context.Context, args []string, stdout, stderr io.Writer, adapter osadapter.OSAdapter) int {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", false, "output version and host memory state as JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	memCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	snap, err := adapter.MemoryState(memCtx)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "gov version: reading host memory state: %v\n", err)
+		return 1
+	}
+
+	report := versionReport{
+		Version:    version,
+		Commit:     commit,
+		BuildDate:  buildDate,
+		OS:         runtime.GOOS,
+		Arch:       runtime.GOARCH,
+		GoVersion:  runtime.Version(),
+		TotalGB:    round2(snap.TotalGB()),
+		AvailGB:    round2(snap.AvailableGB()),
+		UsedGB:     round2(snap.UsedGB()),
+		SwapUsedGB: round2(snap.SwapUsedGB()),
+		Pressure:   string(snap.Pressure),
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(report); err != nil {
+			_, _ = fmt.Fprintf(stderr, "gov version: encoding json: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	_, _ = fmt.Fprintf(stdout, "gov %s (%s/%s, %s, commit=%s)\n",
+		report.Version, report.OS, report.Arch, report.GoVersion, report.Commit)
+	_, _ = fmt.Fprintf(stdout, "memory: avail=%.2f GB / total=%.2f GB (used=%.2f GB, swap_used=%.2f GB, pressure=%s)\n",
+		report.AvailGB, report.TotalGB, report.UsedGB, report.SwapUsedGB, report.Pressure)
+	return 0
+}
+
+func notImplemented(stderr io.Writer, cmd, planned string) int {
+	_, _ = fmt.Fprintf(stderr, "gov %s: not yet implemented — planned in %s (see docs/plan.md)\n", cmd, planned)
+	return 1
+}
+
+func printUsage(w io.Writer) {
+	_, _ = fmt.Fprint(w, `gov — local resource governor for coding harnesses (T3 Code, Claude Code, Codex, Antigravity, Cursor)
+
+Usage:
+  gov <command> [flags]
+
+Commands:
+  version    Print version, OS/arch, and live host memory state
+  doctor     Read-only process attribution and RAM waste audit (Slice 1)
+  top        Live TUI grouped by harness, session, and worktree (Slice 2)
+  daemon     Manage govd local resource governor daemon (Slice 3)
+  run        Execute a command under a govd lease & setpgid group (Slice 5)
+  hook       <10ms PreToolUse command classifier/rewriter (Slice 6)
+  install    Wire harness hooks, rules, and PATH shims (Slice 6)
+  wt         Provision, inspect, or tear down worktree stacks (Slice 7)
+  mcp-mux    Multiplex stateless stdio MCP servers across harnesses (Slice 9)
+`)
+}
+
+func round2(v float64) float64 {
+	return float64(int64(v*100+0.5)) / 100
+}

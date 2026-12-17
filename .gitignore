@@ -1,9 +1,9 @@
 # Binaries
 /bin/
 /dist/
-gov
-govd
-fleetd
+/gov
+/govd
+/fleetd
 
 # Go
 *.exe
