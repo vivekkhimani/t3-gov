@@ -14,8 +14,12 @@ T3 Code (`pingdotgg/t3code`) is a single-host headless execution server (`apps/s
 | Area | T3 Code Native Primitive (`v0.1.16`) | `t3-gov` Responsibility |
 | :--- | :--- | :--- |
 | **Threads & Providers** | Threads, SQLite `statev2`, Claude/Codex/Antigravity/ACP providers, diffs, Git checkpoints (`refs/t3/*`) | **Untouched.** Never forked or duplicated. |
-| **Worktrees** | `workspaceStrategy`, `t3.json` scripts (`runOnWorktreeCreate`, `stopOnSettle`, `runOnSettle`) | Hooks into `t3.json` to run `gov wt up` / `gov wt down` for isolated DBs, ports, CoW deps, and proxy routes. |
-| **Local Host Load** | `t3_environment_read` exposes `machine.pressure.{memory,cpu,io,disk}` (read-only) | `govd` enforces RAM reservations, slot queues, dedup, jobserver, `nice 10`/`SIGSTOP`, `setpgid` reaping, and `mcp-mux`. |
+| **Worktrees** | `workspaceStrategy`, `t3.json` scripts (`runOnWorktreeCreate` + `async: false`, `stopOnSettle`, `runOnSettle`), `worktreeLayout` (`create`/`remove` with `T3_WORKTREE_*` env vars), **Settings → Worktrees** (custom location, auto-cleanup on merge/settle, **Labs → Fast worktree checkout** APFS CoW, sparse checkout) | Let T3 own worktree creation/GC & macOS APFS git checkout. `t3-gov` plugs into `runOnWorktreeCreate (async:false)` and `runOnSettle` for **DB cloning, CoW `node_modules`, ports, and wake-on-hit proxy**. |
+| **Hooks & Provider Env** | No universal `PreToolUse` shell-rewriting hook (T3 delegates tool execution to provider CLIs and never edits their configs). Provides **Settings → Providers** per-instance `environment` vars + **`/etc/t3code/policy.json`** locking. | Use **T3 provider `environment`** (injects scoped `PATH` shims, `CLAUDE_CODE_USE_BEDROCK=1`, OTel vars, worker caps) + **thin `<10ms` `PreToolUse` hooks** per harness (covers standalone CLI sessions outside T3 & hardcoded paths like `.venv/bin/pytest`). |
+| **MCP Servers** | **Settings → Tools** + **Labs → MCP Gateway** (shares OAuth & proxies MCP servers across T3's Claude/Codex/Antigravity sessions) | Use T3's MCP Gateway inside T3. `gov mcp-mux` targets **standalone CLI sessions outside T3** (or duplicated stdio command servers across harnesses). |
+| **Local Host Load** | `t3_environment_read` (`machine.pressure.{memory,cpu,io,disk}`), **Settings → General → Background Activity** (`balanced`/`performance`/`battery-saver`), Linux `t3 service protect` (OOM shield) + UI top-offender warnings (read-only) | `govd` enforces RAM reservations, slot queues, dedup, jobserver, `nice 10`/`SIGSTOP` (macOS) / `cgroups v2` (Linux), `setpgid` reaping, and cross-harness visibility. |
+| **Policy & Cost Guardrails** | **`/etc/t3code/policy.json`** (`t3 policy check/show`) locks `connect: false`, `allowedDrivers`, `CLAUDE_CODE_USE_BEDROCK=1`, `maxRuntimeMode`, `storageCleanup`, `telemetry: false`. **Settings → Providers → Compact idle threads** (*Before cache expires*) cuts prompt-cache misses. | Bake `/etc/t3code/policy.json` into the AWS Golden AMI so every worker enforces Bedrock, Tailscale-only (`connect: false`), and auto-cleanup by default. |
+| **Observability** | Native OTLP export (**Settings → Maintenance → Diagnostics** or `T3CODE_OTLP_*_URL` + `T3CODE_OTLP_HEADERS` env vars for authenticated collectors) | Feed T3 + Claude Code + Codex OTLP streams into one node OTel Collector → CloudWatch + Langfuse/Grafana (**Cost per Merged PR**). |
 | **Multi-Machine Links** | 1-hop non-transitive `/mcp` peer links (`t3 environment link`), `delegate_task(target.environmentId)`, Durable Workflows (`~/.t3/workflows/*.ts`), `PeerThreadRelay` | `fleetd` provisions fixed-size Tailscale hosts, auto-links each worker 1-hop to `t3-hub`, manages warm standbys & pull-based task leases. |
 | **Browser & Mobile** | Built-in headless Chromium + `preview_*` SOCKS5 loopback tunnel (`target: {kind:'environment-port', port}`); `device_*` (`agent-device`) | `govd` assigns collision-free ports and caps concurrent Playwright suites (`browser-e2e: 1`). |
 | **Networking** | `t3 serve --tailscale-serve` (WireGuard E2EE, 2 GiB attachments) + optional T3 Connect | **Default = Tailscale E2EE** for all hosts. T3 Connect strictly optional on `t3-hub` only (for phone push/webhooks). |
@@ -98,8 +102,11 @@ type HookResponse struct {
 - **Claude Code:** `PreToolUse` on `Bash` → `{"updatedInput": {"command": ...}}`.
 - **Codex CLI:** `PreToolUse` → `{"hookSpecificOutput": {"permissionDecision": "allow", "updatedInput": {"command": ...}}}` + generated `.codex/rules/gov.rules` `execpolicy`.
 - **Antigravity:** `PreToolUse` on `run_command` → `{"decision": "allow", "overwrite": {"CommandLine": ...}}`.
-- **T3 Code:** Inherits provider hooks automatically + wires `gov wt up` / `gov wt down` into repo `t3.json` (`runOnWorktreeCreate`, `stopOnSettle`, `runOnSettle`).
-- **Cursor / Subshells / Makefiles:** Optional scoped `PATH` shims (`~/.local/share/gov/shims`, guarded by `GOV_ACTIVE=1` sentinel).
+- **T3 Code:** No universal `PreToolUse` shell-rewriting hook exists in T3 Code (verified in `managed-policy.md`: provider CLI restrictions live in each CLI's own settings). Instead, leverage **three** native T3 seams:
+  1. `t3.json` `scripts`: `runOnWorktreeCreate` with **`async: false`** (blocks agent Turn 1 until `gov wt up` finishes cloning DBs/ports/`.env`), `stopOnSettle: true` (kills dev-server terminals on settle), and `runOnSettle: true` (runs `gov wt down` serially across the server).
+  2. `t3.json` `worktreeLayout` (`create`/`remove`) when custom multi-repo layout is needed (receives `T3_PROJECT_ROOT`, `T3_WORKTREE_ROOT`, `T3_WORKTREE_PROJECT_PATH`, `T3_WORKTREE_BRANCH`, `T3_WORKTREE_BASE`, `T3_WORKTREE_REPOSITORIES`).
+  3. **Settings → Providers** instance `environment` (or `/etc/t3code/policy.json` `limits.providers.instances.<driver>.environment`) to inject `PATH=~/.local/share/gov/shims:$PATH`, `CLAUDE_CODE_USE_BEDROCK=1`, and OTel env vars into every T3-spawned provider automatically.
+- **Cursor / Subshells / Makefiles:** Scoped `PATH` shims (`~/.local/share/gov/shims`, guarded by `GOV_ACTIVE=1` sentinel) also injected via T3 provider `environment`.
 
 ### Contract 2: `OSAdapter` (4 Verbs)
 Isolates all macOS vs. Linux differences behind one internal Go package (`internal/osadapter`):
@@ -203,6 +210,21 @@ Newline-delimited JSON RPC. Crucially, **`AcquireLease` keeps the Unix socket op
    - Claude Code (`CLAUDE_CODE_ENABLE_TELEMETRY=1`), Codex (`[otel]`), and T3 emit OTel GenAI (`gen_ai.*`) tagged with `(environment_id, thread_id, git_branch, worktree)`.
    - Collector fans out to CloudWatch (alarms + kill switch) and Langfuse v3 / Grafana (**True Total Cost per Merged PR** = LLM tokens + EC2 compute).
    - Hard stops on stuck loops (`inference_calls : tool_calls` spike), per-thread USD ceiling, and max 2 CI retry rounds.
+
+---
+
+### Recommended Native T3 Code Settings Baseline (Configure Once Before Running `t3-gov`)
+
+| Setting Path in T3 Code | Local Mac Recommended Value | AWS Cloud Worker (`/etc/t3code/policy.json`) |
+| :--- | :--- | :--- |
+| **Worktrees → Location** | Single dedicated folder (e.g. `~/worktrees`) so one Spotlight + Time Machine exclusion covers all worktrees | Local XFS `reflink=1` NVMe/gp3 mount (`/var/lib/t3/worktrees`) |
+| **Worktrees → Cleanup** | Auto-delete on merged PR + settled (`0` days) + deleted threads | **Locked on** (`storageCleanup` + `worktreeCleanup`) so disks never fill |
+| **Labs → Fast worktree checkout** | **On** (macOS APFS CoW git checkout; `gov` only CoW-clones ignored dirs like `node_modules`) | N/A (Linux uses XFS `reflink=1` via `gov` `cow-dir`) |
+| **Labs → MCP Gateway** | **On** (shares OAuth & MCP servers across all T3 agents) | **On** |
+| **Providers → Compact idle threads** | **When you return** (or *Before cache expires* for API/Bedrock) | **Before the cache expires** (5-min Bedrock cache — major cost saver) |
+| **Providers → Instance Environment** | Prepend `~/.local/share/gov/shims` to `PATH` | Lock `CLAUDE_CODE_USE_BEDROCK=1`, `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `T3CODE_OTLP_*_URL` + `T3CODE_OTLP_HEADERS` |
+| **General → Background Activity** | `balanced` (or `battery-saver` on battery) | `performance` |
+| **Remote / Connect** | Tailscale primary (T3 Connect optional on Hub only) | **Locked `connect: false`** on workers; Tailscale-only + `t3 service protect` |
 
 ---
 
