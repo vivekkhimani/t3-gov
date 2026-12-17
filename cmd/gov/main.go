@@ -58,7 +58,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, adapter o
 	case "version", "--version", "-v":
 		return runVersion(ctx, subArgs, stdout, stderr, adapter)
 	case "doctor":
-		return notImplemented(stderr, sub, "Slice 1 (read-only RAM waste auditor)")
+		return runDoctor(ctx, subArgs, stdout, stderr, adapter)
 	case "top":
 		return notImplemented(stderr, sub, "Slice 2 (live cross-harness TUI)")
 	case "daemon":
