@@ -1,0 +1,10 @@
+{"pair": 1, "mode": "separate", "servers": 2, "ready_seconds": 3.999, "ready_container_mib": 97.26, "isolated_databases": 2, "image": "sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"}
+{"pair": 1, "mode": "shared", "servers": 1, "ready_seconds": 4.622, "ready_container_mib": 34.1, "isolated_databases": 2, "image": "sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"}
+{"pair": 2, "mode": "shared", "servers": 1, "ready_seconds": 3.755, "ready_container_mib": 34.37, "isolated_databases": 2, "image": "sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"}
+{"pair": 2, "mode": "separate", "servers": 2, "ready_seconds": 4.164, "ready_container_mib": 62.57, "isolated_databases": 2, "image": "sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"}
+{"pair": 3, "mode": "separate", "servers": 2, "ready_seconds": 4.036, "ready_container_mib": 61.74, "isolated_databases": 2, "image": "sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"}
+{"pair": 3, "mode": "shared", "servers": 1, "ready_seconds": 3.777, "ready_container_mib": 33.76, "isolated_databases": 2, "image": "sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"}
+{"pair": 4, "mode": "shared", "servers": 1, "ready_seconds": 3.685, "ready_container_mib": 33.61, "isolated_databases": 2, "image": "sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"}
+{"pair": 4, "mode": "separate", "servers": 2, "ready_seconds": 3.92, "ready_container_mib": 62.09, "isolated_databases": 2, "image": "sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"}
+{"pair": 5, "mode": "separate", "servers": 2, "ready_seconds": 4.263, "ready_container_mib": 61.84, "isolated_databases": 2, "image": "sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"}
+{"pair": 5, "mode": "shared", "servers": 1, "ready_seconds": 3.806, "ready_container_mib": 33.62, "isolated_databases": 2, "image": "sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b"}

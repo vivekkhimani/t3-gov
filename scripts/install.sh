@@ -111,7 +111,5 @@ if [ "$BIN" = "gov" ]; then
   echo ""
   echo "Next steps:"
   echo "  gov doctor                       # read-only RAM & harness audit (zero config)"
-  echo "  gov init --t3                    # auto-detect stack & generate gov.toml"
-  echo "  gov daemon start                 # start background governor"
-  echo "  gov install --harness all        # wire <10ms PreToolUse hooks"
+  echo "  gov init --dry-run               # review project settings before setup"
 fi

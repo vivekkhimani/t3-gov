@@ -80,7 +80,6 @@ func Default() Config {
 				Match:         []string{"playwright", "test-storybook"},
 				MaxConcurrent: 1,
 				EstRAMMB:      3000,
-				Dedup:         true,
 				Env:           map[string]string{"PLAYWRIGHT_WORKERS": "2"},
 			},
 			"docker-build": {
@@ -92,14 +91,12 @@ func Default() Config {
 				Match:         []string{"next build", "npm run lint", "npm run typecheck", "tsc", "eslint", "vitest", "jest"},
 				MaxConcurrent: 2,
 				EstRAMMB:      2000,
-				Dedup:         true,
 				OverflowEnv:   map[string]string{"NODE_OPTIONS": "--max-old-space-size=2048"},
 			},
 			"backend-test": {
 				Match:                []string{"pytest", "cargo test", "go test"},
 				MaxConcurrent:        2,
 				EstRAMMB:             1500,
-				Dedup:                true,
 				OverflowRewriteFlags: map[string]string{"-n auto": "-n 2"},
 			},
 		},

@@ -13,21 +13,18 @@ enable_make_jobserver = true
 match = ["playwright", "cypress"]
 max_concurrent = 1
 est_ram_mb = 3500
-dedup = true
 env = { PLAYWRIGHT_WORKERS = "2" }
 
 [classes.heavy-js]
 match = ["next build", "npm run lint", "npm run typecheck", "pnpm build", "npm ci"]
 max_concurrent = 2
 est_ram_mb = 2400
-dedup = true
 overflow_env = { NODE_OPTIONS = "--max-old-space-size=2048" }
 
 [classes.backend-test]
 match = ["pytest", "ruff check"]
 max_concurrent = 2
 est_ram_mb = 1800
-dedup = true
 overflow_rewrite_flags = { "-n auto" = "-n 2" }
 
 [classes.compose-guard]

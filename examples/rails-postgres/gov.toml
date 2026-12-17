@@ -13,7 +13,6 @@ enable_make_jobserver = true
 match = ["bundle exec rspec", "bin/rails test", "bundle exec rubocop"]
 max_concurrent = 2
 est_ram_mb = 2200
-dedup = true
 overflow_env = { PARALLEL_TEST_PROCESSORS = "2" }
 
 [classes.assets]

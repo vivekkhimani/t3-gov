@@ -13,7 +13,6 @@ enable_make_jobserver = true
 match = ["cargo build", "cargo test", "cargo clippy", "cargo nextest"]
 max_concurrent = 2
 est_ram_mb = 3500
-dedup = true
 overflow_env = { CARGO_BUILD_JOBS = "4" }
 
 [classes.docker-build]

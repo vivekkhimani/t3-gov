@@ -166,3 +166,44 @@ func TestAllExamplesValidate(t *testing.T) {
 		t.Fatalf("expected at least 5 gov.toml and 5 t3.json examples, found toml=%d json=%d", tomlCount, t3JSONCount)
 	}
 }
+
+func TestT3CheckoutLifecycle(t *testing.T) {
+	files, err := filepath.Glob("../../examples/*/t3.json")
+	if err != nil || len(files) < 5 {
+		t.Fatalf("example files: %v, %v", files, err)
+	}
+	for _, name := range append(files, "generated") {
+		raw := []byte(GenerateT3JSON())
+		if name != "generated" {
+			raw, err = os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		var doc struct {
+			Scripts []struct {
+				Command             string
+				RunOnWorktreeCreate bool
+				Async               *bool
+			}
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		setups := 0
+		for _, s := range doc.Scripts {
+			if strings.Contains(s.Command, "gov wt down") {
+				t.Errorf("%s: destructive action", name)
+			}
+			if s.RunOnWorktreeCreate {
+				setups++
+				if s.Command != "gov wt up" || s.Async == nil || *s.Async {
+					t.Errorf("%s: setup must block", name)
+				}
+			}
+		}
+		if setups != 1 {
+			t.Errorf("%s: got %d setup actions", name, setups)
+		}
+	}
+}

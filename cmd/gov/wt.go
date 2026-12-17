@@ -3,25 +3,28 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/vivekkhimani/t3-gov/internal/config"
+	"github.com/vivekkhimani/t3-gov/internal/history"
 	"github.com/vivekkhimani/t3-gov/internal/plugins"
 	"github.com/vivekkhimani/t3-gov/internal/telemetry"
 )
 
 func runWorktree(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		_, _ = fmt.Fprintln(stderr, "Usage: gov wt <up|down|env|list> [flags]")
+		_, _ = fmt.Fprintln(stderr, "Usage: gov wt <up|down|env|exec|list> [flags]")
 		return 2
 	}
 
@@ -30,20 +33,27 @@ func runWorktree(ctx context.Context, args []string, stdout, stderr io.Writer) i
 
 	switch sub {
 	case "up":
-		return runWorktreeUp(ctx, subArgs, stdout, stderr)
+		start := time.Now()
+		code := runWorktreeUp(ctx, subArgs, stdout, stderr)
+		d := history.Daily{Setups: 1, SetupMS: time.Since(start).Milliseconds()}
+		if code != 0 {
+			d.SetupFailures = 1
+		}
+		history.Record(d)
+		return code
 	case "down":
 		return runWorktreeDown(ctx, subArgs, stdout, stderr)
-	case "env":
-		return runWorktreeEnv(subArgs, stdout, stderr)
+	case "env", "exec":
+		return runWorktreeEnv(ctx, sub, subArgs, stdout, stderr)
 	case "list", "ls":
 		return runWorktreeList(subArgs, stdout, stderr)
 	default:
-		_, _ = fmt.Fprintf(stderr, "gov wt: unknown action %q (want up|down|env|list)\n", sub)
+		_, _ = fmt.Fprintf(stderr, "gov wt: unknown action %q (want up|down|env|exec|list)\n", sub)
 		return 2
 	}
 }
 
-func resolveWorktreeContext(dir string, store *plugins.StateStore) (plugins.WorktreeRef, config.Config, error) {
+func resolveWorktreeContext(dir string) (plugins.WorktreeRef, config.Config, error) {
 	if dir == "" {
 		var err error
 		dir, err = os.Getwd()
@@ -70,7 +80,7 @@ func resolveWorktreeContext(dir string, store *plugins.StateStore) (plugins.Work
 		repo = name
 	}
 
-	block, err := store.AllocatePortBlock(root)
+	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
 		return plugins.WorktreeRef{}, config.Config{}, err
 	}
@@ -81,12 +91,11 @@ func resolveWorktreeContext(dir string, store *plugins.StateStore) (plugins.Work
 	}
 
 	ref := plugins.WorktreeRef{
-		Repo:      repo,
-		Name:      name,
-		Slug:      plugins.Slugify(name),
-		Root:      root,
-		Branch:    wtInfo.Branch,
-		PortBlock: block,
+		Repo:   repo,
+		Name:   name,
+		Slug:   plugins.Slugify(name),
+		Root:   root,
+		Branch: wtInfo.Branch,
 	}
 	return ref, cfg, nil
 }
@@ -106,7 +115,7 @@ func runWorktreeUp(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return 1
 	}
 
-	wt, cfg, err := resolveWorktreeContext(*dirFlag, store)
+	wt, cfg, err := resolveWorktreeContext(*dirFlag)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov wt up: %v\n", err)
 		return 1
@@ -119,6 +128,27 @@ func runWorktreeUp(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return 1
 	}
 
+	lock, err := store.Lock(wt.Root)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer func() { _ = lock.Close() }()
+	saved, err := store.Reserve(wt, cfg.Plugins, *envFile, true)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if saved.Phase == "deleting" {
+		_, _ = fmt.Fprintln(stderr, "finish pending cleanup before setup")
+		return 1
+	}
+	wt = saved.WorktreeRef
+	saved.Phase = "preparing"
+	if err := store.Upsert(saved); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
 	st := styleFor(stdout)
 	mergedEnv := map[string]string{
 		"GOV_WORKTREE_SLUG": wt.Slug,
@@ -141,6 +171,11 @@ func runWorktreeUp(ctx context.Context, args []string, stdout, stderr io.Writer)
 			return 1
 		}
 		mergedEnv = plugins.MergeEnv(mergedEnv, res.Env)
+		saved.Completed = max(saved.Completed, i+1)
+		if err := store.Upsert(saved); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
 		detail := res.Detail
 		if detail == "" {
 			detail = "ok"
@@ -154,7 +189,9 @@ func runWorktreeUp(ctx context.Context, args []string, stdout, stderr io.Writer)
 		_, _ = fmt.Fprintf(stderr, "gov wt up: writing %s: %v\n", outPath, err)
 		return 1
 	}
-	if err := store.Upsert(plugins.WorktreeState{WorktreeRef: wt, Env: mergedEnv}); err != nil {
+	saved.Phase = "ready"
+	saved.Env = mergedEnv
+	if err := store.Upsert(saved); err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov wt up: saving worktree state: %v\n", err)
 		return 1
 	}
@@ -169,40 +206,74 @@ func runWorktreeDown(ctx context.Context, args []string, stdout, stderr io.Write
 	fs.SetOutput(stderr)
 	dirFlag := fs.String("dir", "", "worktree directory (default cwd)")
 	envFile := fs.String("env-file", ".env.gov", "relative env file to remove from worktree root")
+	destroy := fs.Bool("destroy", false, "delete recorded resources after stopping all consumers")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
+	if !*destroy {
+		_, _ = fmt.Fprintln(stdout, "Checkout retained. After stopping all consumers use gov wt down --destroy to remove its resources.")
+		return 0
+	}
 	store, err := plugins.DefaultWorktreeStateStore()
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov wt down: %v\n", err)
 		return 1
 	}
 
-	wt, cfg, err := resolveWorktreeContext(*dirFlag, store)
+	wt, cfg, err := resolveWorktreeContext(*dirFlag)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov wt down: %v\n", err)
 		return 1
 	}
 
 	reg := plugins.NewDefaultRegistry()
-	list, _, err := reg.Resolve(cfg.Plugins)
+	list, cfgs, err := reg.Resolve(cfg.Plugins)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov wt down: %v\n", err)
 		return 1
 	}
 
-	st := styleFor(stdout)
-	// Teardown in reverse order.
-	for _, plug := range slices.Backward(list) {
-		if tdErr := plug.Teardown(ctx, wt); tdErr != nil {
-			_, _ = fmt.Fprintf(stderr, "gov wt down (%s): warning: %v\n", plug.Name(), tdErr)
-			continue
-		}
-		_, _ = fmt.Fprintf(stdout, "  %s %-16s torn down\n", st.green("✓"), plug.Name())
+	lock, err := store.TryDestroy(wt.Root)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
 	}
-
-	_ = os.Remove(filepath.Join(wt.Root, *envFile))
+	defer func() { _ = lock.Close() }()
+	saved, err := store.Reserve(wt, cfg.Plugins, *envFile, false)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	wt = saved.WorktreeRef
+	if saved.Completed > len(list) || saved.Completed < 0 {
+		_, _ = fmt.Fprintln(stderr, "invalid plugin progress")
+		return 1
+	}
+	saved.Phase = "deleting"
+	if err := store.Upsert(saved); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	st := styleFor(stdout)
+	for saved.Completed > 0 {
+		i := saved.Completed - 1
+		cfgs[i]["_repo_root"] = wt.Root
+		plug := list[i]
+		if err := plug.Teardown(ctx, wt); err != nil {
+			_, _ = fmt.Fprintf(stderr, "gov wt down (%s): %v; allocation retained for retry\n", plug.Name(), err)
+			return 1
+		}
+		saved.Completed--
+		if err := store.Upsert(saved); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
+	if err := os.Remove(filepath.Join(wt.Root, saved.EnvFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
 	if err := store.Delete(wt.Root); err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov wt down: updating state: %v\n", err)
 		return 1
@@ -212,8 +283,8 @@ func runWorktreeDown(ctx context.Context, args []string, stdout, stderr io.Write
 	return 0
 }
 
-func runWorktreeEnv(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("wt env", flag.ContinueOnError)
+func runWorktreeEnv(ctx context.Context, sub string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("wt "+sub, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dirFlag := fs.String("dir", "", "worktree directory (default cwd)")
 	exportFmt := fs.Bool("export", false, "emit shell `export KEY=VAL` syntax")
@@ -227,12 +298,18 @@ func runWorktreeEnv(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "gov wt env: %v\n", err)
 		return 1
 	}
-	wt, _, err := resolveWorktreeContext(*dirFlag, store)
+	wt, cfg, err := resolveWorktreeContext(*dirFlag)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov wt env: %v\n", err)
 		return 1
 	}
 
+	lock, err := store.Use(wt.Root)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer func() { _ = lock.Close() }()
 	saved, ok, err := store.Get(wt.Root)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "gov wt env: %v\n", err)
@@ -243,6 +320,46 @@ func runWorktreeEnv(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	if saved.Phase != "ready" {
+		_, _ = fmt.Fprintln(stderr, "allocation is not ready; check gov wt list")
+		return 1
+	}
+	if _, checkErr := store.Reserve(wt, cfg.Plugins, saved.EnvFile, false); checkErr != nil {
+		_, _ = fmt.Fprintln(stderr, checkErr)
+		return 1
+	}
+	if sub == "exec" {
+		if fs.NArg() == 0 || *asJSON || *exportFmt {
+			_, _ = fmt.Fprintln(stderr, "usage: gov wt exec [--dir path] -- command [args...]")
+			return 2
+		}
+		//nolint:gosec // wt exec forwards the explicit CLI argv directly, without a shell or plugin-supplied command.
+		cmd := exec.CommandContext(ctx, fs.Arg(0), fs.Args()[1:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
+		if *dirFlag != "" {
+			cmd.Dir = *dirFlag
+		}
+		cmd.Env = cmd.Environ()
+		for k, v := range saved.Env {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+		start := time.Now()
+		runErr := cmd.Run()
+		d := history.Daily{Commands: 1, CommandMS: time.Since(start).Milliseconds()}
+		if runErr != nil {
+			d.Failures = 1
+		}
+		history.Record(d)
+		if runErr != nil {
+			var exit *exec.ExitError
+			if errors.As(runErr, &exit) {
+				return exit.ExitCode()
+			}
+			_, _ = fmt.Fprintln(stderr, runErr)
+			return 1
+		}
+		return 0
+	}
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -297,14 +414,14 @@ func runWorktreeList(args []string, stdout, stderr io.Writer) int {
 	}
 
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "SLUG\tREPO\tBRANCH\tBLOCK\tROOT")
+	_, _ = fmt.Fprintln(tw, "STATE\tSLUG\tREPO\tBRANCH\tBLOCK\tROOT")
 	for _, item := range items {
 		br := item.Branch
 		if br == "" {
 			br = "-"
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\n",
-			item.Slug, item.Repo, br, item.PortBlock, strings.TrimSpace(item.Root))
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n",
+			item.Phase, item.Slug, item.Repo, br, item.PortBlock, strings.TrimSpace(item.Root))
 	}
 	_ = tw.Flush()
 	return 0

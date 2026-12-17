@@ -1,56 +1,62 @@
 # t3-gov
 
-When three coding agents start test suites at once, **gov** shows which worktrees are using memory and lets you queue heavy commands across them. It runs locally on macOS and Linux. You can use it from a terminal without connecting an agent or a cloud account.
+**Give each T3 Code worktree its own database without starting another Postgres server.**
 
-[Installation](docs/install.md) · [Worktrees and agents](docs/worktrees.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md)
+When two agents work on different branches, they can run migrations and tests against separate copies of the same template. Agents sharing a checkout keep the same data across turns. T3 handles threads, terminals and remote connections.
 
-## See where your memory went
+[Get started](#try-it-locally) · [Worktree setup](docs/worktrees.md) · [Benchmarks](docs/benchmarks.md) · [Roadmap](docs/plan.md)
 
-With Go 1.24 or later, install the CLI and run a read-only check.
+> **Development preview.** The checkout safeguards and `gov wt exec` below require a source build. If you installed v0.1.0, remove automatic `gov wt down` settlement actions before using shared data. The old command can force-drop databases. [Upgrade notes](docs/worktrees.md#upgrading-from-v010)
 
-```sh
-go install github.com/vivekkhimani/t3-gov/cmd/gov@latest
-gov doctor
-gov top --once
-```
+## Try it locally
 
-[Download a prebuilt binary](https://github.com/vivekkhimani/t3-gov/releases/latest) if you don't use Go.
-
-Start with the **BY HARNESS** table in `gov doctor`. If one agent accounts for most of the memory, run `gov top` to see its worktrees update live. Press `q` to quit. Neither command needs a daemon or changes running processes.
-
-## Queue a test run
-
-In a trusted project, start the scheduler in one terminal. It exits when you press Ctrl-C.
+From a checkout of this repository on macOS or Linux with Go 1.24+ and Make, run a read-only diagnostic.
 
 ```sh
-gov daemon run
+make build
+./bin/gov doctor
+./bin/gov top --once
 ```
 
-In another terminal, wrap your usual command. For example, in a Go module run
+Look for duplicated services and memory-heavy worktrees. Neither command needs a daemon, agent hooks or cloud account.
+
+### Two worktrees, one Postgres server
+
+Run a disposable comparison with Docker, Git and Python 3.9+. It creates two temporary Git worktrees, writes a different value in each database and checks both results. It publishes no ports and removes its test containers on exit.
 
 ```sh
-gov run -- go test ./...
+docker pull postgres:17-alpine
+./scripts/bench-postgres.py
 ```
 
-Run `gov status` while the tests are running to see active commands, reserved memory, and the waiting queue. If a command has to wait, its terminal shows a message like this.
+On one 16 GiB Mac running OrbStack, the two worktrees used **46% less Postgres container memory at readiness** with a shared server. Both configurations passed all isolation checks.
 
-```text
-[gov] queued pos=1 eta=29s (ram budget exceeded (10500+1500+1500 MB > 12288 MB))
-```
+| Median of five runs | Separate servers | Shared server |
+| --- | ---: | ---: |
+| Postgres containers | 2 | 1 |
+| Databases for the worktrees | 2 | 2 |
+| Container memory at readiness | 62.09 MiB | 33.76 MiB |
+| Time to both successful readbacks | 4.04 s | 3.78 s |
 
-Only commands that go through `gov run` enter the queue. If the daemon is unreachable, the command runs directly. Check `gov status` before relying on limits.
+These are small, fresh databases. [See every run and the limitations](docs/benchmarks.md#first-local-trial) before estimating savings on your machine.
 
-## Try it in your project
+## Connect a trusted T3 project
 
-| Goal | First step |
+Run `make install` here and put `~/.local/bin` on the T3 server's PATH. In your application repository, preview the settings with `gov init --dry-run`. For a new setup, `gov init --t3` writes project configuration and a T3 creation action. Review both files before running them. If you already have T3 actions, [merge setup into the existing action](docs/worktrees.md).
+
+| When | What happens |
 | --- | --- |
-| Preview settings for your stack | `gov init --dry-run` |
-| Run the scheduler in the background | `gov daemon start` installs a user service by default |
-| Preview a Claude Code hook | `gov install --harness claude --dry-run` |
-| Share Postgres across worktrees | [Configure a disposable development stack](docs/worktrees.md) |
+| T3 creates an eligible worktree | The setup action runs `gov wt up` before the agent starts. |
+| Your app needs the database | Use `gov wt exec -- npm test` or wrap your usual project command. |
+| A turn ends or a thread settles | Keep checkout data for other agents and later turns. T3 can stop thread-owned dev terminals. |
+| You finish with the checkout | Check `gov wt list`, stop consumers and explicitly release disposable resources before removing the checkout. |
 
-See the [Go](examples/go-service/), [Next.js and FastAPI](examples/nextjs-fastapi/), [Rails](examples/rails-postgres/), [Rust](examples/rust-cargo/), and [multi-service](examples/fullstack-monorepo/) examples. The optional cloud worker `fleetd` is experimental.
+Start with [the Postgres guide](docs/worktrees.md). [Other stack examples](examples/) are starting points that need project-specific validation. [Optional command limits](docs/worktrees.md#optional-command-limits) work independently of checkout setup.
 
-## Help and development
+## Compare your own runs
 
-[Report a bug or request a feature](https://github.com/vivekkhimani/t3-gov/issues/new/choose) · [Report a security issue privately](SECURITY.md) · [Development guide](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [MIT license](LICENSE)
+Run `gov history enable` to keep 30 days of local counters. Compare complete weeks with `gov history --days 7 --offset 1` and `gov history --days 7 --offset 8`. [Local history](docs/history.md) covers setup, command failures, queue time and optional daemon pressure samples. Collection is off by default.
+
+## Project links
+
+[Install](docs/install.md) · [Contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Report a bug or request a feature](https://github.com/vivekkhimani/t3-gov/issues/new/choose) · [Security](SECURITY.md) · [MIT license](LICENSE)

@@ -15,7 +15,6 @@ enable_make_jobserver = true
 match = ["playwright", "test-storybook"]
 max_concurrent = 1
 est_ram_mb = 3500
-dedup = true
 env = { PLAYWRIGHT_WORKERS = "2" }
 
 [classes.docker-build]
@@ -27,14 +26,12 @@ est_ram_mb = 3000
 match = ["next build", "npm run lint", "npm run typecheck", "npm ci"]
 max_concurrent = 2
 est_ram_mb = 2500
-dedup = true
 overflow_env = { NODE_OPTIONS = "--max-old-space-size=2048" }
 
 [classes.backend-test]
 match = ["pytest", "pre-commit run"]
 max_concurrent = 2
 est_ram_mb = 2000
-dedup = true
 overflow_rewrite_flags = { "-n auto" = "-n 2" }
 
 [classes.compose-guard]

@@ -5,16 +5,8 @@
       "name": "Provision Rails Worktree DB",
       "command": "gov wt up",
       "icon": "configure",
-      "runOnWorktreeCreate": true
-    },
-    {
-      "id": "gov-wt-down",
-      "name": "Drop Rails Worktree DB",
-      "command": "gov wt down",
-      "icon": "configure",
-      "runOnWorktreeCreate": false,
-      "stopOnSettle": true,
-      "runOnSettle": true
+      "runOnWorktreeCreate": true,
+      "async": false
     }
   ]
 }

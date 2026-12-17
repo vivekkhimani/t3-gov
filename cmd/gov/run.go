@@ -19,11 +19,12 @@ import (
 
 	"github.com/vivekkhimani/t3-gov/internal/config"
 	"github.com/vivekkhimani/t3-gov/internal/core"
+	"github.com/vivekkhimani/t3-gov/internal/history"
 	"github.com/vivekkhimani/t3-gov/internal/osadapter"
 	"github.com/vivekkhimani/t3-gov/internal/telemetry"
 )
 
-func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Writer, adapter osadapter.OSAdapter) int {
+func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Writer, adapter osadapter.OSAdapter) (code int) {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	classFlag := fs.String("class", "default", "workload class name (e.g. backend-test, heavy-js, browser-e2e)")
@@ -40,6 +41,22 @@ func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 		return 2
 	}
 
+	start := time.Now()
+	var queued time.Time
+	d := history.Daily{Commands: 1}
+	defer func() {
+		if code != 0 {
+			d.Failures = 1
+		}
+		d.CommandMS = time.Since(start).Milliseconds()
+		if !queued.IsZero() {
+			d.Queued = 1
+			if d.WaitMS == 0 {
+				d.WaitMS = time.Since(queued).Milliseconds()
+			}
+		}
+		history.Record(d)
+	}()
 	sockPath := *sockFlag
 	if sockPath == "" {
 		sockPath, _ = config.DefaultSocketPath()
@@ -72,34 +89,52 @@ func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 			Foreground: *fgFlag,
 		}
 		rawParams, _ := core.MarshalPayload(lreq)
-		if sendErr := client.Send(core.RPCRequest{ID: "lease", Method: core.MethodAcquireLease, Params: rawParams}); sendErr == nil {
-			for {
-				resp, recvErr := client.Recv()
-				if recvErr != nil {
-					break
+		if err := client.Send(core.RPCRequest{ID: "lease", Method: core.MethodAcquireLease, Params: rawParams}); err != nil {
+			_, _ = fmt.Fprintf(stderr, "gov run: request failed: %v; retry when govd is available\n", err)
+			return 1
+		}
+		for grant == nil {
+			resp, err := client.Recv()
+			if err != nil {
+				_, _ = fmt.Fprintf(stderr, "gov run: lost connection before grant: %v; command did not start\n", err)
+				return 1
+			}
+			if resp.ID != "lease" {
+				_, _ = fmt.Fprintln(stderr, "gov run: unexpected lease response ID")
+				return 1
+			}
+			switch resp.Type {
+			case "queued":
+				if queued.IsZero() {
+					queued = time.Now()
 				}
-				switch resp.Type {
-				case "queued":
-					var q core.QueuedNotice
-					if json.Unmarshal(resp.Result, &q) == nil {
-						_, _ = fmt.Fprintf(stderr, "[gov] queued pos=%d eta=%ds (%s)\n", q.Position, q.ETASec, q.Reason)
-					}
-				case "dedup":
-					return streamDedupClient(client, stdout, stderr)
-				case "granted":
-					var g core.LeaseGrant
-					if json.Unmarshal(resp.Result, &g) == nil {
-						grant = &g
-					}
-					goto admitted
-				case "error":
-					goto admitted
+				var q core.QueuedNotice
+				if json.Unmarshal(resp.Result, &q) == nil {
+					_, _ = fmt.Fprintf(stderr, "[gov] queued pos=%d eta=%ds (%s)\n", q.Position, q.ETASec, q.Reason)
 				}
+			case "dedup":
+				return streamDedupClient(client, stdout, stderr)
+			case "granted":
+				var g core.LeaseGrant
+				if json.Unmarshal(resp.Result, &g) != nil || g.RunID == "" || g.Class != lreq.Class || g.Slot < 1 {
+					_, _ = fmt.Fprintln(stderr, "gov run: invalid grant")
+					return 1
+				}
+				grant = &g
+				if !queued.IsZero() {
+					d.WaitMS = time.Since(queued).Milliseconds()
+					d.Queued = 1
+					queued = time.Time{}
+				}
+			case "error":
+				_, _ = fmt.Fprintf(stderr, "gov run: lease rejected: %s\n", resp.Error)
+				return 1
+			default:
+				_, _ = fmt.Fprintf(stderr, "gov run: unexpected lease response %q\n", resp.Type)
+				return 1
 			}
 		}
 	}
-
-admitted:
 	if grant != nil && len(grant.RewriteFlags) > 0 {
 		cmdArgs = applyFlagRewrites(cmdArgs, grant.RewriteFlags)
 	}

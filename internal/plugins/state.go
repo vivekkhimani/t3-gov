@@ -14,6 +14,12 @@ import (
 
 // WorktreeState records one provisioned worktree's deterministic port block and env.
 type WorktreeState struct {
+	Checkout   string `json:"checkout,omitempty"`
+	ConfigHash string `json:"config_hash,omitempty"`
+	EnvFile    string `json:"env_file,omitempty"`
+	Phase      string `json:"phase,omitempty"`
+	Completed  int    `json:"completed,omitempty"`
+
 	WorktreeRef
 	Env           map[string]string `json:"env,omitempty"`
 	ProvisionedAt time.Time         `json:"provisioned_at"`
@@ -94,6 +100,14 @@ func (s *StateStore) AllocatePortBlock(root string) (int, error) {
 
 // Upsert saves or updates a provisioned worktree entry.
 func (s *StateStore) Upsert(st WorktreeState) error {
+	lock, err := s.Lock("")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	return s.upsert(st)
+}
+func (s *StateStore) upsert(st WorktreeState) error {
 	all, err := s.loadAll()
 	if err != nil {
 		return err
@@ -119,6 +133,11 @@ func (s *StateStore) Get(root string) (WorktreeState, bool, error) {
 
 // Delete removes a torn-down worktree from the store, freeing its port block.
 func (s *StateStore) Delete(root string) error {
+	lock, err := s.Lock("")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
 	all, err := s.loadAll()
 	if err != nil {
 		return err
@@ -159,11 +178,20 @@ func WriteEnvFile(path string, env map[string]string) error {
 	for _, k := range keys {
 		fmt.Fprintf(&b, "%s=%s\n", k, env[k])
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), ".gov-env-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.WriteString(b.String())
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // MergeEnv copies src into dst, creating dst if nil.

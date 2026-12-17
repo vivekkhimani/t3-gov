@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vivekkhimani/t3-gov/internal/config"
+
 	"github.com/vivekkhimani/t3-gov/internal/osadapter"
 )
 
@@ -42,6 +43,7 @@ type DaemonOptions struct {
 	OSAdapter    osadapter.OSAdapter
 	MemPollEvery time.Duration
 	OnReap       func(lease *ActiveLease)
+	OnSample     func(osadapter.MemorySnapshot)
 }
 
 // Daemon manages the govd Unix socket server, PID file, cached memory state,
@@ -241,7 +243,7 @@ func (d *Daemon) memRefreshLoop(ctx context.Context) {
 	defer d.wg.Done()
 	ticker := time.NewTicker(d.opts.MemPollEvery)
 	defer ticker.Stop()
-
+	var nextSample time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -258,6 +260,10 @@ func (d *Daemon) memRefreshLoop(ctx context.Context) {
 				d.memMu.Unlock()
 				d.watchdog.Evaluate(snap)
 				d.scheduler.WakeQueue()
+				if now := time.Now(); d.opts.OnSample != nil && !now.Before(nextSample) {
+					d.opts.OnSample(snap)
+					nextSample = now.Add(time.Minute)
+				}
 			}
 		}
 	}

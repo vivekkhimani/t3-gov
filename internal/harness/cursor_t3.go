@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/vivekkhimani/t3-gov/internal/config"
 )
 
 var defaultShimTargets = []struct {
@@ -61,25 +63,4 @@ exec gov run --class=%s -- %s "$@"
 }
 
 // T3WorktreeSnippet returns the recommended t3.json script block for worktree lifecycle hooks.
-func T3WorktreeSnippet() string {
-	return `{
-  "scripts": [
-    {
-      "id": "gov-wt-up",
-      "name": "Provision Worktree Stack",
-      "command": "gov wt up",
-      "icon": "configure",
-      "runOnWorktreeCreate": true
-    },
-    {
-      "id": "gov-wt-down",
-      "name": "Teardown Worktree Stack",
-      "command": "gov wt down",
-      "icon": "configure",
-      "runOnWorktreeCreate": false,
-      "stopOnSettle": true,
-      "runOnSettle": true
-    }
-  ]
-}`
-}
+func T3WorktreeSnippet() string { return config.GenerateT3JSON() }

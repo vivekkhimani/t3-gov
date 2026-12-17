@@ -17,7 +17,7 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	dirFlag := fs.String("dir", "", "target repository directory (default: current working directory)")
 	dryRun := fs.Bool("dry-run", false, "print generated gov.toml to stdout without writing files")
 	force := fs.Bool("force", false, "overwrite existing gov.toml / t3.json")
-	withT3 := fs.Bool("t3", false, "also write a t3.json hooking gov wt up/down into T3 Code worktrees")
+	withT3 := fs.Bool("t3", false, "also write a t3.json to prepare new T3 Code worktrees")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -75,8 +75,8 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 
 	_, _ = fmt.Fprintln(stdout, "\nNext steps:")
 	_, _ = fmt.Fprintln(stdout, "  1. Review gov.toml (adjust migration commands or ports if needed)")
-	_, _ = fmt.Fprintln(stdout, "  2. gov daemon start && gov install --harness all")
-	_, _ = fmt.Fprintln(stdout, "  3. gov wt up   (provisions isolated DBs, CoW deps, and collision-free ports)")
+	_, _ = fmt.Fprintln(stdout, "  2. Add .env.gov to your project ignore rules and configure your app to load it")
+	_, _ = fmt.Fprintln(stdout, "  3. Run gov wt up in a disposable checkout and verify gov wt list")
 	return 0
 }
 

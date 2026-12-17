@@ -41,3 +41,12 @@ func TestFleetdCLI(t *testing.T) {
 		}
 	})
 }
+
+func TestPrototypeCannotClaimOrStop(t *testing.T) {
+	for _, name := range []string{"worker", "hub"} {
+		var out, errOut bytes.Buffer
+		if run(t.Context(), []string{name, "--once", "--ddb-table", "test"}, &out, &errOut) == 0 || !bytes.Contains(errOut.Bytes(), []byte("disabled")) {
+			t.Fatalf("unexpected %s result %s", name, errOut.String())
+		}
+	}
+}

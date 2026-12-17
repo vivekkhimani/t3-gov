@@ -1,35 +1,52 @@
-# Worktrees and coding agents
+# T3 worktree setup
 
-## Start with one repository
+Use a source build from this branch. Run gov on the machine hosting the T3 project. The local user needs access to the intended development services.
 
-Run `gov init --dry-run` at the repository root to inspect the detected services and command classes. Run `gov init` to write `gov.toml`. Review the file before provisioning anything. Use `gov init --t3` for a new project that also needs a T3 lifecycle file. For an existing `t3.json`, merge the snippet from `gov install --harness t3` by hand.
+## Upgrading from v0.1.0
 
-## Share a development database
+Remove any automatic `gov wt down` action from T3 project settings and repository files **before** continuing. Older binaries can force-drop data on settlement. Upgrade the CLI on every host, verify `command -v gov` in a T3 terminal and inspect `gov wt list`. The new CLI refuses legacy allocations without ownership information. Back up existing databases and review legacy state manually. There is no automatic adoption or migration. Avoid mixing old and new binaries against one state file. The prototype fleet dispatch commands have been disabled.
 
-Use a disposable local Postgres instance and have `psql` on PATH. Start from the [Go example](../examples/go-service/gov.toml). Adjust the host, port, user, migration directory and command for your project. The database role needs permission to create databases. Use a dedicated template name. A migration change can cause the plugin to drop and rebuild that template.
+## Start with a disposable Postgres service
 
-Only run plugins from a trusted checkout. Migration commands and external plugins run as your user. Add `.env.gov` to your project's Git ignore rules before continuing.
+Use an existing local development server with a role allowed to create databases. Install `psql`, or set `container` to a running Postgres container with `psql`. Configure the actual database credentials privately. Never commit passwords. Use a dedicated service for each trust boundary. Separate databases under the same role prevent accidental collisions but do not isolate untrusted users.
 
-```sh
-gov wt up
-gov wt list
-gov wt env
+Add `.env.gov` to the application repository's ignore rules before provisioning. A minimal `gov.toml` for a local test instance looks like this.
+
+```toml
+version = 1
+
+[plugins.pg-template]
+host = "127.0.0.1"
+port = 5432
+user = "postgres"
+template_db = "demo_tpl"
 ```
 
-Run these commands inside an existing worktree. The first provisions configured resources and writes `.env.gov`. Load it with your application's environment loader. Treat both the file and the output of `gov wt env` as private.
+For a pre-migrated template, set `migrations_dir` and `migrate_cmd`. The plugin fingerprints migration files and the command to choose a template. Older templates remain until reviewed. Existing checkout databases retain their data and need normal application migrations as the branch evolves. A failed migration can leave an unfinished template requiring owner inspection. Only run reviewed configuration. Migration and plugin commands execute as your user.
 
-Try a second worktree with a distinct name. Check that the database names differ before writing data. For multiple services, see the [multi-service example](../examples/fullstack-monorepo/gov.toml). Use separate database and environment prefixes for secondary instances.
+## Connect project actions
 
-When finished, stop your app and run `gov wt down` from the matching worktree **before** removing it. Teardown can drop the worktree database. Save anything you want to keep first.
+For a new project, preview `gov init --dry-run`, then run `gov init --t3` and review generated settings. For existing files, merge these actions in T3's effective project settings. Fold setup into the first creation script. If migrations depend on installed packages, install those first. Never replace existing actions blindly.
 
-## Connect one agent
-
-Start the daemon from your project and check `gov status`. To try a background process without installing a user service, use `gov daemon start --install-service=false`. Stop it with `gov daemon stop` after active runs finish.
-
-```sh
-gov install --harness claude --dry-run
+```json
+{
+  "scripts": [
+    {"id":"setup","name":"Prepare checkout","icon":"configure","command":"gov wt up","runOnWorktreeCreate":true,"async":false},
+    {"id":"dev","name":"Start app","icon":"play","command":"gov wt exec -- npm run dev","stopOnSettle":true}
+  ]
+}
 ```
 
-Back up the settings file shown in the preview. Remove `--dry-run` to apply the change. Start a fresh agent session, run a matching test command, and check `gov status` in another terminal. To undo the integration, remove the gov entry or restore your backup.
+T3 can skip setup on restricted agent launches. Have the owner prepare that checkout separately. `gov wt exec` requires a ready record and matching plugin settings, then starts the command with the saved variables. It does not run setup, elevate access or check live connectivity. Make app startup verify its expected database. A plain agent shell does not inherit settings from another terminal. Wrap the actual test and app entrypoints or configure their environment loader.
 
-Claude Code and Antigravity use hooks. Codex gets permission rules, which do not automatically wrap every command. Use `gov run` explicitly when needed. Cursor shims require the generated shim directory on PATH. T3 worktree scripts handle provisioning separately from command scheduling.
+## Reopen and remove
+
+Use `gov wt up` again to check provisioning after a restart. Check `gov wt list` for pending or failed operations. Keep `.env.gov`, `gov wt env` and JSON state private. Avoid sourcing generated values as shell code.
+
+Settlement preserves the checkout. When you no longer need it, stop all consumers, save data you want and run `gov wt down --destroy` in the checkout before removing it. This can delete databases. Plain `gov wt down` retains the allocation. Active managed commands and busy Postgres connections block destruction. Retry failed cleanup after addressing the cause. Changed plugin settings or a replacement checkout require manual review. External plugins must tolerate retries. Missing worktrees are not automatically collected.
+
+## Optional command limits
+
+Prefer native worker limits and T3 workflow concurrency. For additional host admission, run `gov daemon run` in one terminal and `gov run --class=backend-test -- go test ./...` in another. Inspect `gov status`. Without a reachable daemon the command runs directly. A disconnect after submitting a request fails the command before execution. Explicitly configured result sharing can be incorrect for different environments. Leave it disabled.
+
+Global harness integrations are optional. Check `gov install --harness claude --dry-run` before changing settings. Some integrations alter permission rules. No provider-specific hook is required for worktree provisioning.
