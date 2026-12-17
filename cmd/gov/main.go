@@ -74,7 +74,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, adapter o
 	case "install":
 		return runInstall(subArgs, stdout, stderr)
 	case "wt":
-		return notImplemented(stderr, sub, "Slice 7 (worktree StackPlugin broker)")
+		return runWorktree(ctx, subArgs, stdout, stderr)
 	case "mcp-mux":
 		return notImplemented(stderr, sub, "Slice 9 (shared stdio MCP multiplexer)")
 	default:
@@ -153,7 +153,7 @@ Commands:
   reap       Inspect (--dry-run) or terminate (--apply) PPID=1 dev orphans
   hook       <10ms PreToolUse command classifier/rewriter (pre-tool)
   install    Idempotently wire harness hooks, execpolicy rules, and PATH shims
-  wt         Provision, inspect, or tear down worktree stacks (Slice 7)
+  wt         Provision, inspect, or tear down isolated worktree stacks (up|down|env|list)
   mcp-mux    Multiplex stateless stdio MCP servers across harnesses (Slice 9)
 `)
 }

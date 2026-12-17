@@ -67,7 +67,7 @@ func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 			SessionPID: os.Getppid(),
 			Class:      *classFlag,
 			Command:    cmdLine,
-			CmdSig:     cmdArgs[0],
+			CmdSig:     deriveCmdSignature(*classFlag, cmdArgs),
 			TreeSHA:    treeSHA,
 			Foreground: *fgFlag,
 		}
@@ -257,6 +257,25 @@ func extractPeakRSSMB(ps *os.ProcessState) int {
 		return int(ru.Maxrss / (1024 * 1024))
 	}
 	return int(ru.Maxrss / 1024)
+}
+
+func deriveCmdSignature(class string, cmdArgs []string) string {
+	if len(cmdArgs) == 0 {
+		return class
+	}
+	// When invoked via `sh -c "<compound cmd>"`, derive a stable signature from the inner command
+	// so unrelated shell-wrapped commands don't share one `sh` EMA bucket.
+	if (cmdArgs[0] == "sh" || cmdArgs[0] == "/bin/sh") && len(cmdArgs) >= 3 && cmdArgs[1] == "-c" {
+		inner := cmdArgs[2]
+		if idx := strings.LastIndex(inner, "&&"); idx >= 0 {
+			inner = strings.TrimSpace(inner[idx+2:])
+		}
+		fields := strings.Fields(inner)
+		if len(fields) > 0 {
+			return filepath.Base(fields[0])
+		}
+	}
+	return filepath.Base(cmdArgs[0])
 }
 
 func applyFlagRewrites(args []string, rewrites map[string]string) []string {
