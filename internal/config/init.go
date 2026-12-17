@@ -129,7 +129,7 @@ func GenerateGovTOML(st DetectedStack) string {
 		if st.HasStorybook {
 			matches = append(matches, `"test-storybook"`)
 		}
-		fmt.Fprintf(&b, "[classes.browser-e2e]\nmatch = [%s]\nmax_concurrent = 1\nest_ram_mb = 3500\ndedup = true\nenv = { PLAYWRIGHT_WORKERS = \"2\" }\n\n",
+		fmt.Fprintf(&b, "[classes.browser-e2e]\nmatch = [%s]\nmax_concurrent = 1\nest_ram_mb = 3500\nenv = { PLAYWRIGHT_WORKERS = \"2\" }\n\n",
 			strings.Join(matches, ", "))
 	}
 
@@ -142,35 +142,35 @@ func GenerateGovTOML(st DetectedStack) string {
 	if st.HasNode {
 		b.WriteString("[classes.heavy-js]\n")
 		b.WriteString("match = [\"next build\", \"vite build\", \"npm run lint\", \"npm run typecheck\", \"npm ci\", \"pnpm build\"]\n")
-		b.WriteString("max_concurrent = 2\nest_ram_mb = 2400\ndedup = true\n")
+		b.WriteString("max_concurrent = 2\nest_ram_mb = 2400\n")
 		b.WriteString("overflow_env = { NODE_OPTIONS = \"--max-old-space-size=2048\" }\n\n")
 	}
 
 	if st.HasPython {
 		b.WriteString("[classes.backend-test]\n")
 		b.WriteString("match = [\"pytest\", \"ruff check\", \"mypy\", \"pyright\"]\n")
-		b.WriteString("max_concurrent = 2\nest_ram_mb = 2000\ndedup = true\n")
+		b.WriteString("max_concurrent = 2\nest_ram_mb = 2000\n")
 		b.WriteString("overflow_rewrite_flags = { \"-n auto\" = \"-n 2\" }\n\n")
 	}
 
 	if st.HasGo {
 		b.WriteString("[classes.go-test]\n")
 		b.WriteString("match = [\"go test\", \"golangci-lint\"]\n")
-		b.WriteString("max_concurrent = 2\nest_ram_mb = 1800\ndedup = true\n")
+		b.WriteString("max_concurrent = 2\nest_ram_mb = 1800\n")
 		b.WriteString("overflow_env = { GOMAXPROCS = \"4\" }\n\n")
 	}
 
 	if st.HasRust {
 		b.WriteString("[classes.cargo-build]\n")
 		b.WriteString("match = [\"cargo build\", \"cargo test\", \"cargo clippy\", \"cargo nextest\"]\n")
-		b.WriteString("max_concurrent = 2\nest_ram_mb = 3500\ndedup = true\n")
+		b.WriteString("max_concurrent = 2\nest_ram_mb = 3500\n")
 		b.WriteString("overflow_env = { CARGO_BUILD_JOBS = \"4\" }\n\n")
 	}
 
 	if st.HasRails {
 		b.WriteString("[classes.rails-test]\n")
 		b.WriteString("match = [\"bundle exec rspec\", \"bin/rails test\", \"bundle exec rubocop\"]\n")
-		b.WriteString("max_concurrent = 2\nest_ram_mb = 2200\ndedup = true\n")
+		b.WriteString("max_concurrent = 2\nest_ram_mb = 2200\n")
 		b.WriteString("overflow_env = { PARALLEL_TEST_PROCESSORS = \"2\" }\n\n")
 	}
 
@@ -178,7 +178,7 @@ func GenerateGovTOML(st DetectedStack) string {
 	if !st.HasPlaywright && !st.HasStorybook && !st.HasDocker && !st.HasNode && !st.HasPython && !st.HasGo && !st.HasRust && !st.HasRails {
 		b.WriteString("[classes.heavy-test]\n")
 		b.WriteString("match = [\"pytest\", \"go test\", \"cargo test\", \"npm test\"]\n")
-		b.WriteString("max_concurrent = 2\nest_ram_mb = 2000\ndedup = true\n\n")
+		b.WriteString("max_concurrent = 2\nest_ram_mb = 2000\n\n")
 	}
 
 	if len(st.Services) > 0 && st.ComposeFile != "" {

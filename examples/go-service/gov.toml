@@ -13,7 +13,6 @@ enable_make_jobserver = true
 match = ["go test", "golangci-lint"]
 max_concurrent = 2
 est_ram_mb = 1800
-dedup = true
 overflow_env = { GOMAXPROCS = "4" }
 
 [classes.docker-build]

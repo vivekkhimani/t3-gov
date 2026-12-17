@@ -7,7 +7,7 @@ Start with [the design](architecture.md), [the release review](t3-workflow-revie
 - [x] A. Generate blocking T3 setup, remove destructive settlement and avoid requiring global hooks. Validate all five examples and the generated snippet.
 - [x] B. Reserve checkout identities and offsets before setup. Exercise colliding names, duplicate setup, partial failure, retries, config drift and explicit destruction. Run `go test -race ./cmd/gov ./internal/plugins`.
 - [x] C. Protect Postgres allocations. Verify isolation, reuse, ownership refusal and active clients with disposable databases. Keep incompatible migration templates separate.
-- [ ] D. Require a grant after contacting govd. Test disconnects and remove implicit result sharing across checkouts. Run `go test ./cmd/gov ./internal/config ./internal/core`.
+- [x] D. Require a grant after contacting govd. Test disconnects and remove implicit result sharing across checkouts. Run `go test ./cmd/gov ./internal/config ./internal/core`.
 - [ ] E. Disable unsafe prototype execution and shutdown defaults before any deployment. Verify cloud code stays out of gov.
 - [ ] F. Ship a reproducible local comparison with aggregate-only output. Run the benchmark from a clean checkout.
 - [ ] Verify existing project action composition, setup failure, reactivation, provider switches, restricted launches and shared-child settlement inside real T3 clients.

@@ -72,34 +72,44 @@ func runWrappedCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 			Foreground: *fgFlag,
 		}
 		rawParams, _ := core.MarshalPayload(lreq)
-		if sendErr := client.Send(core.RPCRequest{ID: "lease", Method: core.MethodAcquireLease, Params: rawParams}); sendErr == nil {
-			for {
-				resp, recvErr := client.Recv()
-				if recvErr != nil {
-					break
+		if err := client.Send(core.RPCRequest{ID: "lease", Method: core.MethodAcquireLease, Params: rawParams}); err != nil {
+			fmt.Fprintf(stderr, "gov run: request failed: %v; retry when govd is available\n", err)
+			return 1
+		}
+		for grant == nil {
+			resp, err := client.Recv()
+			if err != nil {
+				fmt.Fprintf(stderr, "gov run: lost connection before grant: %v; command did not start\n", err)
+				return 1
+			}
+			if resp.ID != "lease" {
+				fmt.Fprintln(stderr, "gov run: unexpected lease response ID")
+				return 1
+			}
+			switch resp.Type {
+			case "queued":
+				var q core.QueuedNotice
+				if json.Unmarshal(resp.Result, &q) == nil {
+					fmt.Fprintf(stderr, "[gov] queued pos=%d eta=%ds (%s)\n", q.Position, q.ETASec, q.Reason)
 				}
-				switch resp.Type {
-				case "queued":
-					var q core.QueuedNotice
-					if json.Unmarshal(resp.Result, &q) == nil {
-						_, _ = fmt.Fprintf(stderr, "[gov] queued pos=%d eta=%ds (%s)\n", q.Position, q.ETASec, q.Reason)
-					}
-				case "dedup":
-					return streamDedupClient(client, stdout, stderr)
-				case "granted":
-					var g core.LeaseGrant
-					if json.Unmarshal(resp.Result, &g) == nil {
-						grant = &g
-					}
-					goto admitted
-				case "error":
-					goto admitted
+			case "dedup":
+				return streamDedupClient(client, stdout, stderr)
+			case "granted":
+				var g core.LeaseGrant
+				if json.Unmarshal(resp.Result, &g) != nil || g.RunID == "" || g.Class != lreq.Class || g.Slot < 1 {
+					fmt.Fprintln(stderr, "gov run: invalid grant")
+					return 1
 				}
+				grant = &g
+			case "error":
+				fmt.Fprintf(stderr, "gov run: lease rejected: %s\n", resp.Error)
+				return 1
+			default:
+				fmt.Fprintf(stderr, "gov run: unexpected lease response %q\n", resp.Type)
+				return 1
 			}
 		}
 	}
-
-admitted:
 	if grant != nil && len(grant.RewriteFlags) > 0 {
 		cmdArgs = applyFlagRewrites(cmdArgs, grant.RewriteFlags)
 	}
