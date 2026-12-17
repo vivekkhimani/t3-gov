@@ -68,9 +68,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, adapter o
 	case "run":
 		return runWrappedCommand(ctx, subArgs, stdout, stderr, adapter)
 	case "hook":
-		return notImplemented(stderr, sub, "Slice 6 (<10ms PreToolUse rewriter)")
+		return runHook(subArgs, os.Stdin, stdout, stderr)
 	case "install":
-		return notImplemented(stderr, sub, "Slice 6 (harness hook & shim installer)")
+		return runInstall(subArgs, stdout, stderr)
 	case "wt":
 		return notImplemented(stderr, sub, "Slice 7 (worktree StackPlugin broker)")
 	case "mcp-mux":
@@ -148,8 +148,8 @@ Commands:
   daemon     Manage govd local resource governor daemon (start|stop|status|run)
   status     Query live govd daemon status (<5ms over govd.sock)
   run        Execute a command under a govd lease & setpgid process group
-  hook       <10ms PreToolUse command classifier/rewriter (Slice 6)
-  install    Wire harness hooks, rules, and PATH shims (Slice 6)
+  hook       <10ms PreToolUse command classifier/rewriter (pre-tool)
+  install    Idempotently wire harness hooks, execpolicy rules, and PATH shims
   wt         Provision, inspect, or tear down worktree stacks (Slice 7)
   mcp-mux    Multiplex stateless stdio MCP servers across harnesses (Slice 9)
 `)

@@ -15,7 +15,7 @@
 - [x] **Slice 3:** `govd` Daemon, Unix Socket IPC, `gov.toml` Config & Service Installer
 - [x] **Slice 4:** Anti-TOCTOU RAM Ledger, Weighted Slot Queue, Peak-RSS Learner & Run Deduplication
 - [x] **Slice 5:** `setpgid` Reaper, Foreground Priority, `nice 10`/`SIGSTOP` Watchdog, `cgroups v2` & POSIX Jobserver
-- [ ] **Slice 6:** `<10ms` `HarnessAdapter`s (`gov hook pre-tool`, `gov install`) & Progressive `SKILL.md`
+- [x] **Slice 6:** `<10ms` `HarnessAdapter`s (`gov hook pre-tool`, `gov install`) & Progressive `SKILL.md`
 - [ ] **Slice 7:** `StackPlugin` Core + Shared Data Plane (`pg-template`, `clickhouse-db`, `valkey-prefix`, `compose-guard`)
 - [ ] **Slice 8:** `cow-dir` (APFS/XFS Clones), Wake-on-Hit `*.localhost` Proxy & Idle Dev-Server Hibernation
 - [ ] **Slice 9:** Shared stdio MCP Multiplexer (`gov mcp-mux`) & End-to-End Seamind Dogfooding
