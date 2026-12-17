@@ -1,0 +1,14 @@
+.git
+.github
+.agents
+.claude
+.mcp.json
+bin/
+dist/
+docs/
+examples/
+*.md
+skills-lock.json
+.DS_Store
+coverage.txt
+*.out
