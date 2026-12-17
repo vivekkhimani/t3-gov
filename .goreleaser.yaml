@@ -2,10 +2,6 @@ version: 2
 
 project_name: t3-gov
 
-before:
-  hooks:
-    - go mod tidy
-
 builds:
   - id: gov
     main: ./cmd/gov
@@ -57,6 +53,7 @@ archives:
     formats: [tar.gz]
     name_template: "gov_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
+      - LICENSE
       - README.md
       - SECURITY.md
       - skills/local-resources/SKILL.md
@@ -66,6 +63,7 @@ archives:
     formats: [tar.gz]
     name_template: "fleetd_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
+      - LICENSE
       - README.md
       - SECURITY.md
 
@@ -105,22 +103,18 @@ nfpms:
       - apk
     bindir: /usr/local/bin
 
-brews:
+homebrew_casks:
   - name: t3-gov
     ids: [gov-archive]
     repository:
       owner: vivekkhimani
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    directory: Formula
+    directory: Casks
     homepage: https://github.com/vivekkhimani/t3-gov
     description: Local resource governor and pluggable stack broker for parallel coding agents
-    license: MIT
+    binaries: [gov]
     skip_upload: "{{ if not .Env.HOMEBREW_TAP_GITHUB_TOKEN }}true{{ else }}auto{{ end }}"
-    install: |
-      bin.install "gov"
-    test: |
-      assert_match "gov", shell_output("#{bin}/gov version")
 
 changelog:
   use: github-native
