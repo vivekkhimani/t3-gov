@@ -35,16 +35,19 @@ type DaemonSnapshot struct {
 type DaemonOptions struct {
 	SocketPath   string
 	PIDPath      string
+	StatsPath    string
 	ConfigLoader *config.Loader
 	OSAdapter    osadapter.OSAdapter
 	MemPollEvery time.Duration
+	OnReap       func(lease *ActiveLease)
 }
 
 // Daemon manages the govd Unix socket server, PID file, cached memory state,
-// and hot-reloaded configuration.
+// scheduler, and hot-reloaded configuration.
 type Daemon struct {
 	opts      DaemonOptions
 	server    *IPCServer
+	scheduler *Scheduler
 	startedAt time.Time
 
 	memMu      sync.RWMutex
@@ -80,14 +83,42 @@ func NewDaemon(opts DaemonOptions) (*Daemon, error) {
 	if opts.MemPollEvery <= 0 {
 		opts.MemPollEvery = 2 * time.Second
 	}
+	if opts.StatsPath == "" {
+		opts.StatsPath, _ = DefaultStatsPath()
+	}
 
 	d := &Daemon{
 		opts:       opts,
 		startedAt:  time.Now(),
 		shutdownCh: make(chan struct{}),
 	}
+	d.scheduler = NewScheduler(
+		d.currentConfig,
+		d.currentMemory,
+		NewRSSLearner(opts.StatsPath),
+		NewDedupRegistry(),
+	)
 	d.server = NewIPCServer(opts.SocketPath, d.handleRPC, d.onConnClose)
 	return d, nil
+}
+
+// Scheduler exposes the daemon's admission engine.
+func (d *Daemon) Scheduler() *Scheduler {
+	return d.scheduler
+}
+
+func (d *Daemon) currentConfig() config.Config {
+	cfg, err := d.opts.ConfigLoader.Current()
+	if err != nil {
+		return config.Default()
+	}
+	return cfg
+}
+
+func (d *Daemon) currentMemory() osadapter.MemorySnapshot {
+	d.memMu.RLock()
+	defer d.memMu.RUnlock()
+	return d.memSnap
 }
 
 // Start binds the Unix socket, writes the PID file, warms the memory cache,
@@ -161,12 +192,17 @@ func (d *Daemon) Snapshot() DaemonSnapshot {
 		cfg = config.Default()
 	}
 
+	activeLeases, queuedCount, reservedMB := d.scheduler.Stats()
+
 	return DaemonSnapshot{
 		PID:               os.Getpid(),
 		StartedAt:         d.startedAt,
 		UptimeSec:         int64(time.Since(d.startedAt).Seconds()),
 		SocketPath:        d.opts.SocketPath,
 		ActiveConnections: d.server.ActiveConnections(),
+		ActiveLeases:      activeLeases,
+		QueuedCount:       queuedCount,
+		ReservedRAMMB:     reservedMB,
 		Memory:            mem,
 		ConfigSources:     cfg.Sources,
 		ClassCount:        len(cfg.Classes),
@@ -194,6 +230,7 @@ func (d *Daemon) memRefreshLoop(ctx context.Context) {
 				d.memMu.Lock()
 				d.memSnap = snap
 				d.memMu.Unlock()
+				d.scheduler.WakeQueue()
 			}
 		}
 	}
@@ -214,15 +251,107 @@ func (d *Daemon) handleRPC(_ context.Context, conn *ClientConn, req RPCRequest) 
 	case MethodShutdown:
 		_ = conn.Send(RPCResponse{ID: req.ID, Type: "ok", Result: json.RawMessage(`{"stopping":true}`)})
 		d.requestShutdown()
-	case MethodAcquireLease, MethodRegisterPGID, MethodReleaseLease:
-		_ = conn.Send(RPCResponse{ID: req.ID, Type: "error", Error: "lease scheduler lands in Slice 4"})
+	case MethodAcquireLease:
+		var lreq LeaseRequest
+		if err := json.Unmarshal(req.Params, &lreq); err != nil {
+			_ = conn.Send(RPCResponse{ID: req.ID, Type: "error", Error: fmt.Sprintf("invalid acquire_lease params: %v", err)})
+			return
+		}
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.serveAcquireLease(conn, req.ID, lreq)
+		}()
+	case MethodRegisterPGID:
+		var reg PGIDRegistration
+		if err := json.Unmarshal(req.Params, &reg); err != nil {
+			_ = conn.Send(RPCResponse{ID: req.ID, Type: "error", Error: fmt.Sprintf("invalid register_pgid params: %v", err)})
+			return
+		}
+		if !d.scheduler.RegisterPGID(reg.RunID, reg.PGID) {
+			_ = conn.Send(RPCResponse{ID: req.ID, Type: "error", Error: fmt.Sprintf("unknown run_id %q", reg.RunID)})
+			return
+		}
+		_ = conn.Send(RPCResponse{ID: req.ID, Type: "ok"})
+	case MethodPublishOutput:
+		var payload struct {
+			RunID  string `json:"run_id"`
+			Stream string `json:"stream"`
+			Data   string `json:"data"`
+		}
+		if err := json.Unmarshal(req.Params, &payload); err == nil {
+			d.scheduler.Dedup().Publish(payload.RunID, OutputChunk{Stream: payload.Stream, Data: payload.Data})
+		}
+	case MethodReleaseLease:
+		var rel LeaseRelease
+		if err := json.Unmarshal(req.Params, &rel); err != nil {
+			_ = conn.Send(RPCResponse{ID: req.ID, Type: "error", Error: fmt.Sprintf("invalid release_lease params: %v", err)})
+			return
+		}
+		d.scheduler.Release(rel)
+		_ = conn.Send(RPCResponse{ID: req.ID, Type: "ok"})
 	default:
 		_ = conn.Send(RPCResponse{ID: req.ID, Type: "error", Error: fmt.Sprintf("unknown method %q", req.Method)})
 	}
 }
 
-func (d *Daemon) onConnClose(_ uint64) {
-	// Hook point for Slice 4–5 lease release and -pgid orphan reaping on client EOF.
+func (d *Daemon) serveAcquireLease(conn *ClientConn, reqID string, lreq LeaseRequest) {
+	acqCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-conn.Done():
+			cancel()
+		case <-d.shutdownCh:
+			cancel()
+		case <-acqCtx.Done():
+		}
+	}()
+
+	grant, sub, err := d.scheduler.Acquire(acqCtx, conn.ID, lreq, func(n QueuedNotice) {
+		raw, _ := MarshalPayload(n)
+		_ = conn.Send(RPCResponse{ID: reqID, Type: "queued", Result: raw})
+	})
+	if err != nil {
+		_ = conn.Send(RPCResponse{ID: reqID, Type: "error", Error: err.Error()})
+		return
+	}
+
+	if sub != nil {
+		defer sub.Cancel()
+		raw, _ := MarshalPayload(DedupAttached{RunID: sub.RunID})
+		_ = conn.Send(RPCResponse{ID: reqID, Type: "dedup", Result: raw})
+		for {
+			select {
+			case <-conn.Done():
+				return
+			case <-d.shutdownCh:
+				return
+			case ev, ok := <-sub.Events:
+				if !ok {
+					return
+				}
+				if ev.Chunk != nil {
+					cRaw, _ := MarshalPayload(ev.Chunk)
+					_ = conn.Send(RPCResponse{ID: reqID, Type: "output", Result: cRaw})
+				}
+				if ev.Done {
+					eRaw, _ := MarshalPayload(map[string]int{"exit_code": ev.ExitCode})
+					_ = conn.Send(RPCResponse{ID: reqID, Type: "exit", Result: eRaw})
+					return
+				}
+			}
+		}
+	}
+
+	raw, _ := MarshalPayload(grant)
+	_ = conn.Send(RPCResponse{ID: reqID, Type: "granted", Result: raw})
+}
+
+func (d *Daemon) onConnClose(connID uint64) {
+	if lease, ok := d.scheduler.ReleaseByConn(connID); ok && lease != nil && d.opts.OnReap != nil {
+		d.opts.OnReap(lease)
+	}
 }
 
 func (d *Daemon) requestShutdown() {

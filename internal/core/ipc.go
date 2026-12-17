@@ -22,12 +22,13 @@ import (
 type RPCMethod string
 
 const (
-	MethodPing         RPCMethod = "ping"
-	MethodSnapshot     RPCMethod = "snapshot"
-	MethodShutdown     RPCMethod = "shutdown"
-	MethodAcquireLease RPCMethod = "acquire_lease"
-	MethodRegisterPGID RPCMethod = "register_pgid"
-	MethodReleaseLease RPCMethod = "release_lease"
+	MethodPing          RPCMethod = "ping"
+	MethodSnapshot      RPCMethod = "snapshot"
+	MethodShutdown      RPCMethod = "shutdown"
+	MethodAcquireLease  RPCMethod = "acquire_lease"
+	MethodRegisterPGID  RPCMethod = "register_pgid"
+	MethodPublishOutput RPCMethod = "publish_output"
+	MethodReleaseLease  RPCMethod = "release_lease"
 )
 
 // RPCRequest is a single NDJSON line sent from a CLI client to govd.
