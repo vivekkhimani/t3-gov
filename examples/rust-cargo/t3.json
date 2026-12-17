@@ -5,16 +5,8 @@
       "name": "Clone Warm Rust Target Cache",
       "command": "gov wt up",
       "icon": "configure",
-      "runOnWorktreeCreate": true
-    },
-    {
-      "id": "gov-wt-down",
-      "name": "Cleanup Worktree State",
-      "command": "gov wt down",
-      "icon": "configure",
-      "runOnWorktreeCreate": false,
-      "stopOnSettle": true,
-      "runOnSettle": true
+      "runOnWorktreeCreate": true,
+      "async": false
     }
   ]
 }

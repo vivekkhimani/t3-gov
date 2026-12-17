@@ -4,7 +4,7 @@ Start with [the design](architecture.md), [the release review](t3-workflow-revie
 
 ## v0.2 — One responsive T3 host
 
-- [ ] A. Generate blocking T3 setup, remove destructive settlement and avoid requiring global hooks. Validate all five examples and the generated snippet.
+- [x] A. Generate blocking T3 setup, remove destructive settlement and avoid requiring global hooks. Validate all five examples and the generated snippet.
 - [ ] B. Reserve checkout identities and offsets before setup. Exercise colliding names, duplicate setup, partial failure, retries, config drift and explicit destruction. Run `go test -race ./cmd/gov ./internal/plugins`.
 - [ ] C. Protect Postgres allocations. Verify isolation, reuse, ownership refusal and active clients with disposable databases. Keep incompatible migration templates separate.
 - [ ] D. Require a grant after contacting govd. Test disconnects and remove implicit result sharing across checkouts. Run `go test ./cmd/gov ./internal/config ./internal/core`.

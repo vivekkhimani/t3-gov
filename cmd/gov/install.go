@@ -60,7 +60,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 				Harness: harness.T3,
 				Path:    filepath.Join(cwd, "t3.json"),
 				Action:  "snippet",
-				Detail:  "T3 Code inherits provider hooks automatically; add worktree hooks to repo t3.json:\n" + harness.T3WorktreeSnippet(),
+				Detail:  "Merge setup into the first worktree creation action in t3.json:\n" + harness.T3WorktreeSnippet(),
 			}
 		}
 		if insErr != nil {

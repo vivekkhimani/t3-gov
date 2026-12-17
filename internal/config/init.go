@@ -307,7 +307,7 @@ func GenerateGovTOML(st DetectedStack) string {
 	return strings.TrimRight(b.String(), "\n") + "\n"
 }
 
-// GenerateT3JSON renders a standard T3 Code t3.json hooking gov wt up/down into worktree lifecycle.
+// GenerateT3JSON prepares a checkout before the first turn. Settlement is reversible.
 func GenerateT3JSON() string {
 	return `{
   "scripts": [
@@ -316,16 +316,8 @@ func GenerateT3JSON() string {
       "name": "Provision Isolated Worktree Stack",
       "command": "gov wt up",
       "icon": "configure",
-      "runOnWorktreeCreate": true
-    },
-    {
-      "id": "gov-wt-down",
-      "name": "Teardown Worktree Stack",
-      "command": "gov wt down",
-      "icon": "configure",
-      "runOnWorktreeCreate": false,
-      "stopOnSettle": true,
-      "runOnSettle": true
+      "runOnWorktreeCreate": true,
+      "async": false
     },
     {
       "id": "gov-doctor",
