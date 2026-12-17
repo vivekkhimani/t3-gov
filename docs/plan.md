@@ -12,7 +12,7 @@
 - [x] **Slice 2:** `gov top` — Live TUI Grouped by Harness, Session & Worktree
 
 ### Release 2 — Local Resource Governor & Pluggable Stack Broker
-- [ ] **Slice 3:** `govd` Daemon, Unix Socket IPC, `gov.toml` Config & Service Installer
+- [x] **Slice 3:** `govd` Daemon, Unix Socket IPC, `gov.toml` Config & Service Installer
 - [ ] **Slice 4:** Anti-TOCTOU RAM Ledger, Weighted Slot Queue, Peak-RSS Learner & Run Deduplication
 - [ ] **Slice 5:** `setpgid` Reaper, Foreground Priority, `nice 10`/`SIGSTOP` Watchdog, `cgroups v2` & POSIX Jobserver
 - [ ] **Slice 6:** `<10ms` `HarnessAdapter`s (`gov hook pre-tool`, `gov install`) & Progressive `SKILL.md`

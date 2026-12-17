@@ -97,8 +97,3 @@ func (a *DarwinAdapter) ApplyThrottle(_ int, _ ThrottleTier) error {
 func (a *DarwinAdapter) CowClone(_, _ string) error {
 	return ErrNotImplemented
 }
-
-// InstallService is stubbed in Slice 0 (implemented via launchd LaunchAgent in Slice 3).
-func (a *DarwinAdapter) InstallService(_ ServiceSpec) error {
-	return ErrNotImplemented
-}

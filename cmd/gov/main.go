@@ -62,7 +62,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, adapter o
 	case "top":
 		return runTop(ctx, subArgs, stdout, stderr, adapter)
 	case "daemon":
-		return notImplemented(stderr, sub, "Slice 3 (govd daemon & Unix socket IPC)")
+		return runDaemon(ctx, subArgs, stdout, stderr, adapter)
+	case "status":
+		return runStatus(ctx, subArgs, stdout, stderr)
 	case "run":
 		return notImplemented(stderr, sub, "Slice 5 (setpgid lease runner)")
 	case "hook":
@@ -143,7 +145,8 @@ Commands:
   version    Print version, OS/arch, and live host memory state
   doctor     Read-only process attribution and RAM waste audit (Slice 1)
   top        Live TUI grouped by harness, session, and worktree (Slice 2)
-  daemon     Manage govd local resource governor daemon (Slice 3)
+  daemon     Manage govd local resource governor daemon (start|stop|status|run)
+  status     Query live govd daemon status (<5ms over govd.sock)
   run        Execute a command under a govd lease & setpgid group (Slice 5)
   hook       <10ms PreToolUse command classifier/rewriter (Slice 6)
   install    Wire harness hooks, rules, and PATH shims (Slice 6)

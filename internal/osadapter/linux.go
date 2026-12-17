@@ -71,8 +71,3 @@ func (a *LinuxAdapter) ApplyThrottle(_ int, _ ThrottleTier) error {
 func (a *LinuxAdapter) CowClone(_, _ string) error {
 	return ErrNotImplemented
 }
-
-// InstallService is stubbed in Slice 0 (implemented via systemd --user in Slice 3).
-func (a *LinuxAdapter) InstallService(_ ServiceSpec) error {
-	return ErrNotImplemented
-}

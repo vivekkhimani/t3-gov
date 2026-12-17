@@ -334,14 +334,11 @@ func TestPlatformAdapterLiveSmoke(t *testing.T) {
 		t.Fatalf("unexpected Pressure: %q", snap.Pressure)
 	}
 
-	// Release 1 is strictly read-only: mutating verbs remain ErrNotImplemented.
+	// Throttle and CowClone remain stubbed until Slices 5 and 8.
 	if err := adapter.ApplyThrottle(12345, TierBackground); !errors.Is(err, ErrNotImplemented) {
 		t.Fatalf("ApplyThrottle = %v, want ErrNotImplemented", err)
 	}
 	if err := adapter.CowClone("/src", "/dst"); !errors.Is(err, ErrNotImplemented) {
 		t.Fatalf("CowClone = %v, want ErrNotImplemented", err)
-	}
-	if err := adapter.InstallService(ServiceSpec{Name: "govd"}); !errors.Is(err, ErrNotImplemented) {
-		t.Fatalf("InstallService = %v, want ErrNotImplemented", err)
 	}
 }
