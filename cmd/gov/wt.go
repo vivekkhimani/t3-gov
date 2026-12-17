@@ -120,23 +120,23 @@ func runWorktreeUp(ctx context.Context, args []string, stdout, stderr io.Writer)
 
 	lock, err := store.Lock(wt.Root)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
 	defer func() { _ = lock.Close() }()
 	saved, err := store.Reserve(wt, cfg.Plugins, *envFile, true)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
 	if saved.Phase == "deleting" {
-		fmt.Fprintln(stderr, "finish pending cleanup before setup")
+		_, _ = fmt.Fprintln(stderr, "finish pending cleanup before setup")
 		return 1
 	}
 	wt = saved.WorktreeRef
 	saved.Phase = "preparing"
 	if err := store.Upsert(saved); err != nil {
-		fmt.Fprintln(stderr, err)
+		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
 	st := styleFor(stdout)
@@ -163,7 +163,7 @@ func runWorktreeUp(ctx context.Context, args []string, stdout, stderr io.Writer)
 		mergedEnv = plugins.MergeEnv(mergedEnv, res.Env)
 		saved.Completed = max(saved.Completed, i+1)
 		if err := store.Upsert(saved); err != nil {
-			fmt.Fprintln(stderr, err)
+			_, _ = fmt.Fprintln(stderr, err)
 			return 1
 		}
 		detail := res.Detail
@@ -202,7 +202,7 @@ func runWorktreeDown(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 
 	if !*destroy {
-		fmt.Fprintln(stdout, "Checkout retained. After stopping all consumers use gov wt down --destroy to remove its resources.")
+		_, _ = fmt.Fprintln(stdout, "Checkout retained. After stopping all consumers use gov wt down --destroy to remove its resources.")
 		return 0
 	}
 	store, err := plugins.DefaultWorktreeStateStore()
@@ -226,23 +226,23 @@ func runWorktreeDown(ctx context.Context, args []string, stdout, stderr io.Write
 
 	lock, err := store.Lock(wt.Root)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
 	defer func() { _ = lock.Close() }()
 	saved, err := store.Reserve(wt, cfg.Plugins, *envFile, false)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
 	wt = saved.WorktreeRef
 	if saved.Completed > len(list) || saved.Completed < 0 {
-		fmt.Fprintln(stderr, "invalid plugin progress")
+		_, _ = fmt.Fprintln(stderr, "invalid plugin progress")
 		return 1
 	}
 	saved.Phase = "deleting"
 	if err := store.Upsert(saved); err != nil {
-		fmt.Fprintln(stderr, err)
+		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
 	st := styleFor(stdout)
@@ -251,17 +251,17 @@ func runWorktreeDown(ctx context.Context, args []string, stdout, stderr io.Write
 		cfgs[i]["_repo_root"] = wt.Root
 		plug := list[i]
 		if err := plug.Teardown(ctx, wt); err != nil {
-			fmt.Fprintf(stderr, "gov wt down (%s): %v; allocation retained for retry\n", plug.Name(), err)
+			_, _ = fmt.Fprintf(stderr, "gov wt down (%s): %v; allocation retained for retry\n", plug.Name(), err)
 			return 1
 		}
 		saved.Completed--
 		if err := store.Upsert(saved); err != nil {
-			fmt.Fprintln(stderr, err)
+			_, _ = fmt.Fprintln(stderr, err)
 			return 1
 		}
 	}
 	if err := os.Remove(filepath.Join(wt.Root, saved.EnvFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintln(stderr, err)
+		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
 	if err := store.Delete(wt.Root); err != nil {
@@ -305,7 +305,7 @@ func runWorktreeEnv(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if saved.Phase != "ready" {
-		fmt.Fprintln(stderr, "allocation is not ready; check gov wt list")
+		_, _ = fmt.Fprintln(stderr, "allocation is not ready; check gov wt list")
 		return 1
 	}
 	if *asJSON {

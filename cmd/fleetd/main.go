@@ -36,7 +36,7 @@ func run(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	case "version":
 		return runVersion(args[1:], stdout, stderr)
 	case "hub", "worker":
-		fmt.Fprintln(stderr, "fleetd: automated dispatch and host shutdown are disabled. Use T3 linked environments for delegation.")
+		_, _ = fmt.Fprintln(stderr, "fleetd: automated dispatch and host shutdown are disabled. Use T3 linked environments for delegation.")
 		return 2
 	default:
 		_, _ = fmt.Fprintf(stderr, "fleetd: unknown command %q\n\n", args[0])

@@ -15,13 +15,14 @@ import (
 func TestMissingGrantNeverExecutes(t *testing.T) {
 	for _, reply := range []string{"queued", "error", "granted", "unexpected"} {
 		t.Run(reply, func(t *testing.T) {
+			//nolint:usetesting // macOS temp paths exceed the Unix socket path limit
 			dir, err := os.MkdirTemp("/tmp", "lease-")
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer os.RemoveAll(dir)
 			path := filepath.Join(dir, "gov.sock")
-			ln, err := net.Listen("unix", path)
+			ln, err := new(net.ListenConfig).Listen(t.Context(), "unix", path)
 			if err != nil {
 				t.Fatal(err)
 			}

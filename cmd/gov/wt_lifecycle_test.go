@@ -19,7 +19,7 @@ func TestCheckoutLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := filepath.Join(home, "repo")
-	if err := os.Mkdir(root, 0700); err != nil {
+	if err = os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
 	root, err = filepath.EvalSymlinks(root)

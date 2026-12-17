@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,7 +36,7 @@ func (s *StateStore) Lock(key string) (*os.File, error) {
 func (s *StateStore) Reserve(ref WorktreeRef, blocks map[string]any, envFile string, create bool) (WorktreeState, error) {
 	var zero WorktreeState
 	if !filepath.IsLocal(envFile) || filepath.Base(envFile) != envFile || envFile == "." {
-		return zero, fmt.Errorf("expected an environment file name inside the checkout")
+		return zero, errors.New("expected an environment file name inside the checkout")
 	}
 	raw, err := json.Marshal(blocks)
 	if err != nil {
@@ -43,7 +44,7 @@ func (s *StateStore) Reserve(ref WorktreeRef, blocks map[string]any, envFile str
 	}
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(raw))
 	var stat syscall.Stat_t
-	if err := syscall.Stat(ref.Root, &stat); err != nil {
+	if err = syscall.Stat(ref.Root, &stat); err != nil {
 		return zero, err
 	}
 	identity := fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
@@ -65,7 +66,7 @@ func (s *StateStore) Reserve(ref WorktreeRef, blocks map[string]any, envFile str
 	if !create {
 		return zero, fmt.Errorf("no recorded allocation for %s", ref.Root)
 	}
-	if _, err := os.Lstat(filepath.Join(ref.Root, envFile)); !os.IsNotExist(err) {
+	if _, err = os.Lstat(filepath.Join(ref.Root, envFile)); !os.IsNotExist(err) {
 		return zero, fmt.Errorf("cannot claim existing or unreadable %s", envFile)
 	}
 	ref.PortBlock, err = s.AllocatePortBlock(ref.Root)

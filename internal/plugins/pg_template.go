@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -38,7 +39,6 @@ type PGTemplatePlugin struct {
 
 // NewPGTemplatePlugin creates a Postgres template-cloning StackPlugin.
 func NewPGTemplatePlugin(cfg PluginConfig) *PGTemplatePlugin {
-
 	return &PGTemplatePlugin{
 		cfg:    cfg,
 		execFn: defaultPluginExec,
@@ -175,7 +175,7 @@ func (p *PGTemplatePlugin) EnsureShared(ctx context.Context, cfg PluginConfig) e
 func checkoutMarker(wt WorktreeRef) (string, error) {
 	id, err := hex.DecodeString(wt.Owner)
 	if err != nil || len(id) != 12 {
-		return "", fmt.Errorf("invalid checkout owner")
+		return "", errors.New("invalid checkout owner")
 	}
 	return "gov-checkout-" + wt.Owner, nil
 }
@@ -184,7 +184,7 @@ func checkoutMarker(wt WorktreeRef) (string, error) {
 func (p *PGTemplatePlugin) Provision(ctx context.Context, wt WorktreeRef) (ProvisionResult, error) {
 	tpl := p.prepared
 	if tpl == "" {
-		return ProvisionResult{}, fmt.Errorf("template is not ready")
+		return ProvisionResult{}, errors.New("template is not ready")
 	}
 	db, err := p.dbName(wt)
 	if err != nil {
@@ -203,10 +203,10 @@ func (p *PGTemplatePlugin) Provision(ctx context.Context, wt WorktreeRef) (Provi
 	case marker:
 	case "":
 		sql := fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s STRATEGY = %s", db, tpl, p.strategy())
-		if _, err := p.runPSQL(ctx, "postgres", sql); err != nil {
+		if _, err = p.runPSQL(ctx, "postgres", sql); err != nil {
 			return ProvisionResult{}, fmt.Errorf("clone %s: %w", db, err)
 		}
-		if _, err := p.runPSQL(ctx, "postgres", fmt.Sprintf("COMMENT ON DATABASE %s IS '%s'", db, marker)); err != nil {
+		if _, err = p.runPSQL(ctx, "postgres", fmt.Sprintf("COMMENT ON DATABASE %s IS '%s'", db, marker)); err != nil {
 			return ProvisionResult{}, err
 		}
 		detail = fmt.Sprintf("cloned %s from %s (%s)", db, tpl, p.strategy())
