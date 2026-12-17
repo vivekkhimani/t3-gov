@@ -1,6 +1,6 @@
 # Install gov
 
-Choose one method for macOS or Linux on ARM64 or x86-64. The local CLI includes the scheduler. You only need `fleetd` for experiments with cloud workers.
+Choose one method for macOS or Linux on ARM64 or x86-64. The local CLI includes the scheduler. Build from source for the new worktree lifecycle. The released v0.1.0 fleet prototype is unsuitable for real tasks.
 
 ## Prebuilt binary
 
@@ -35,4 +35,4 @@ make build
 ./bin/gov doctor
 ```
 
-Run `make install` to copy it to `~/.local/bin`. [Try a scheduled command](../README.md#queue-a-test-run) before adding hooks.
+Run `make install` to copy it to `~/.local/bin`. [Prepare a T3 checkout](worktrees.md).

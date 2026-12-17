@@ -324,6 +324,7 @@ func runWorktreeEnv(ctx context.Context, sub string, args []string, stdout, stde
 			_, _ = fmt.Fprintln(stderr, "usage: gov wt exec [--dir path] -- command [args...]")
 			return 2
 		}
+		//nolint:gosec // wt exec forwards the explicit CLI argv directly, without a shell or plugin-supplied command.
 		cmd := exec.CommandContext(ctx, fs.Arg(0), fs.Args()[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 		if *dirFlag != "" {
