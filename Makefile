@@ -29,7 +29,9 @@ fmt:
 
 install: build
 	@mkdir -p "$(INSTALL_DIR)"
-	cp bin/$(BINARY) "$(INSTALL_DIR)/$(BINARY)"
+	cp bin/$(BINARY) "$(INSTALL_DIR)/.$(BINARY).tmp"
+	chmod 0755 "$(INSTALL_DIR)/.$(BINARY).tmp"
+	mv -f "$(INSTALL_DIR)/.$(BINARY).tmp" "$(INSTALL_DIR)/$(BINARY)"
 	@echo "Installed $(BINARY) to $(INSTALL_DIR)/$(BINARY)"
 
 cross-build:

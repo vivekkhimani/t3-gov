@@ -4,6 +4,7 @@
 package harness
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -114,7 +115,7 @@ func EvaluateHook(name HarnessName, cfg config.Config, req HookRequest) ([]byte,
 	case Antigravity:
 		wire, err = formatAntigravityHookOutput(resp)
 	case Cursor, T3:
-		wire, err = json.Marshal(resp)
+		wire, err = marshalCleanJSON(resp)
 	default:
 		return nil, HookResponse{}, fmt.Errorf("unsupported harness %q (want claude|codex|antigravity|cursor)", name)
 	}
@@ -122,4 +123,16 @@ func EvaluateHook(name HarnessName, cfg config.Config, req HookRequest) ([]byte,
 		return nil, HookResponse{}, err
 	}
 	return wire, resp, nil
+}
+
+// marshalCleanJSON marshals v without escaping &, <, > as \u0026/\u003c/\u003e
+// so rewritten shell commands like `cd backend && pytest` stay clean and readable.
+func marshalCleanJSON(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }

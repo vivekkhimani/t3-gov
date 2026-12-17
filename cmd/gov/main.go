@@ -44,8 +44,8 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, adapter osadapter.OSAdapter) int {
 	if len(args) == 0 {
-		printUsage(stderr)
-		return 2
+		printUsage(stdout)
+		return 0
 	}
 
 	sub := args[0]
@@ -67,6 +67,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, adapter o
 		return runStatus(ctx, subArgs, stdout, stderr)
 	case "run":
 		return runWrappedCommand(ctx, subArgs, stdout, stderr, adapter)
+	case "reap":
+		return runReap(ctx, subArgs, stdout, stderr)
 	case "hook":
 		return runHook(subArgs, os.Stdin, stdout, stderr)
 	case "install":
@@ -148,6 +150,7 @@ Commands:
   daemon     Manage govd local resource governor daemon (start|stop|status|run)
   status     Query live govd daemon status (<5ms over govd.sock)
   run        Execute a command under a govd lease & setpgid process group
+  reap       Inspect (--dry-run) or terminate (--apply) PPID=1 dev orphans
   hook       <10ms PreToolUse command classifier/rewriter (pre-tool)
   install    Idempotently wire harness hooks, execpolicy rules, and PATH shims
   wt         Provision, inspect, or tear down worktree stacks (Slice 7)

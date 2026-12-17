@@ -48,6 +48,7 @@ func (a *LinuxAdapter) MemoryState(ctx context.Context) (MemorySnapshot, error) 
 		now = time.Now
 	}
 
+	//nolint:gosec // reads /proc/meminfo or test-injected fixture path
 	memRaw, err := os.ReadFile(memPath)
 	if err != nil {
 		return MemorySnapshot{}, fmt.Errorf("reading %s: %w", memPath, err)
@@ -58,6 +59,7 @@ func (a *LinuxAdapter) MemoryState(ctx context.Context) (MemorySnapshot, error) 
 	}
 
 	var psi linuxPSI
+	//nolint:gosec // reads /proc/pressure/memory or test-injected fixture path
 	if psiRaw, psiErr := os.ReadFile(psiPath); psiErr == nil {
 		if parsed, parseErr := parseLinuxPSI(string(psiRaw)); parseErr == nil {
 			psi = parsed
@@ -111,7 +113,6 @@ func (a *LinuxAdapter) ApplyThrottle(pgid int, tier ThrottleTier) error {
 }
 
 func findWritableCgroupDir(pid int) string {
-	//nolint:gosec // reading kernel procfs cgroup path for tracked pgid
 	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
 	if err != nil {
 		return ""

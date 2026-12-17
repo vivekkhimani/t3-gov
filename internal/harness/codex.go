@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,7 +33,7 @@ func formatCodexHookOutput(resp HookResponse) ([]byte, error) {
 				},
 			},
 		}
-		return json.Marshal(payload)
+		return marshalCleanJSON(payload)
 	case "redirect":
 		payload := map[string]any{
 			"hookSpecificOutput": map[string]any{
@@ -42,7 +41,7 @@ func formatCodexHookOutput(resp HookResponse) ([]byte, error) {
 				"permissionDecisionReason": resp.RedirectReason,
 			},
 		}
-		return json.Marshal(payload)
+		return marshalCleanJSON(payload)
 	default:
 		return []byte("{}"), nil
 	}

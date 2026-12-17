@@ -111,22 +111,22 @@ sequenceDiagram
     participant D as govd (~/.local/run/govd.sock)
     participant C as Heavy Child Tree (pytest / playwright / next)
 
-    A->>H: PreToolUse JSON {"command": "..."}
+    A->>H: PreToolUse JSON command payload
     alt Light command (ls, rg, git, cat, jq)
-        H-->>A: pass (~4ms, never dials govd.sock)
+        H-->>A: pass (~5ms, never dials govd.sock)
     else Duplicate docker compose up in managed repo
-        H-->>A: redirect ("Use gov wt up / gov wt env")
+        H-->>A: redirect (Use gov wt up / gov wt env)
     else Heavy command (pytest, tsc, eslint, playwright)
-        H-->>A: rewrite -> "gov run --class=... -- cmd"
+        H-->>A: rewrite to gov run --class=... -- cmd
         A->>R: Executes rewritten command inside normal tool budget
         R->>D: AcquireLease (keeps Unix socket open)
         alt Identical read-only (tree_sha, cmd) already running
             D-->>R: DedupAttach -> streams live stdout/stderr and exit code
         else Queue busy or memory pressure critical
-            D-->>R: Queued {pos, holder, eta_sec} (every 5s; foreground boosted)
+            D-->>R: Queued pos, holder, eta_sec (every 5s, foreground boosted)
         end
-        D-->>R: Granted {run_id, tier, env_overrides, jobserver_fifo}
-        R->>C: Spawn in own process group (Setpgid=true; nice 10 if Slot 2+)
+        D-->>R: Granted run_id, tier, env_overrides, jobserver_fifo
+        R->>C: Spawn in own process group (Setpgid=true, nice 10 on Slot 2+)
         alt Normal completion
             C-->>R: Exit code + getrusage peak RSS
             R->>D: ReleaseLease (updates EMA RAM model and frees slot)

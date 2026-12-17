@@ -16,6 +16,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	targetFlag := fs.String("harness", "all", "harness to configure: claude|codex|antigravity|cursor|t3|all")
+	repoLocal := fs.Bool("repo", false, "write Codex rules to ./.codex/rules/gov.rules instead of ~/.codex/rules/gov.rules")
 	dryRun := fs.Bool("dry-run", false, "preview changes without writing files")
 	asJSON := fs.Bool("json", false, "output install results as JSON")
 	if err := fs.Parse(args); err != nil {
@@ -45,7 +46,11 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		case harness.Claude:
 			res, insErr = harness.InstallClaude(filepath.Join(home, ".claude", "settings.json"), *dryRun)
 		case harness.Codex:
-			res, insErr = harness.InstallCodex(filepath.Join(cwd, ".codex", "rules", "gov.rules"), *dryRun)
+			rulesPath := filepath.Join(home, ".codex", "rules", "gov.rules")
+			if *repoLocal {
+				rulesPath = filepath.Join(cwd, ".codex", "rules", "gov.rules")
+			}
+			res, insErr = harness.InstallCodex(rulesPath, *dryRun)
 		case harness.Antigravity:
 			res, insErr = harness.InstallAntigravity(filepath.Join(home, ".gemini", "config", "hooks.json"), *dryRun)
 		case harness.Cursor:

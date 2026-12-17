@@ -70,7 +70,7 @@ func renderSystemdUnit(spec ServiceSpec) string {
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			buf.WriteString(fmt.Sprintf("Environment=%q\n", k+"="+spec.Env[k]))
+			fmt.Fprintf(&buf, "Environment=%q\n", k+"="+spec.Env[k])
 		}
 	}
 	buf.WriteString("\n[Install]\n")

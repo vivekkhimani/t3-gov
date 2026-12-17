@@ -74,6 +74,7 @@ type DoctorReport struct {
 	ByHarness            []GroupSummary           `json:"by_harness"`
 	ByRole               []GroupSummary           `json:"by_role"`
 	ByWorktree           []GroupSummary           `json:"by_worktree"`
+	TopProcesses         []AttributedProcess      `json:"top_processes,omitempty"`
 	Containers           []ContainerInfo          `json:"containers,omitempty"`
 	Hygiene              HygieneCheck             `json:"hygiene"`
 	Findings             []Finding                `json:"findings"`
@@ -181,6 +182,7 @@ func Analyze(
 	roleMap := make(map[string]*GroupSummary)
 	wtMap := make(map[string]*GroupSummary)
 
+	var tracked []AttributedProcess
 	for i := range procs {
 		p := procs[i]
 		// Track processes that belong to a coding harness or a dev/agent workload role.
@@ -189,6 +191,7 @@ func Analyze(
 		}
 		report.TrackedProcesses++
 		report.TrackedRSSBytes += p.RSSBytes
+		tracked = append(tracked, p)
 
 		addGroup(harnessMap, string(p.Harness), "", "", p.RSSBytes, p.CPUPercent)
 		addGroup(roleMap, string(p.Role), "", "", p.RSSBytes, p.CPUPercent)
@@ -201,6 +204,17 @@ func Analyze(
 		}
 	}
 
+	sort.Slice(tracked, func(i, j int) bool {
+		if tracked[i].RSSBytes != tracked[j].RSSBytes {
+			return tracked[i].RSSBytes > tracked[j].RSSBytes
+		}
+		return tracked[i].PID < tracked[j].PID
+	})
+	if len(tracked) > 8 {
+		tracked = tracked[:8]
+	}
+	report.TopProcesses = tracked
+
 	report.ByHarness = sortGroupsByRSS(harnessMap)
 	report.ByRole = sortGroupsByRSS(roleMap)
 	report.ByWorktree = sortGroupsByRSS(wtMap)
@@ -209,6 +223,7 @@ func Analyze(
 	findings = append(findings, findDuplicateMCPServers(procs)...)
 	findings = append(findings, findMultipleLSPs(procs)...)
 	findings = append(findings, findOrphanedAndIdleWorkloads(procs)...)
+	findings = append(findings, findHighProcWorktrees(report.ByWorktree)...)
 	findings = append(findings, findDockerWaste(containers)...)
 	findings = append(findings, findHygieneIssues(hygiene)...)
 
@@ -459,6 +474,23 @@ func findOrphanedAndIdleWorkloads(procs []AttributedProcess) []Finding {
 		})
 	}
 
+	return findings
+}
+
+func findHighProcWorktrees(worktrees []GroupSummary) []Finding {
+	var findings []Finding
+	for _, wt := range worktrees {
+		if wt.Processes < 20 {
+			continue
+		}
+		findings = append(findings, Finding{
+			Severity:       SeverityWarn,
+			Category:       "worktree-procs",
+			Title:          fmt.Sprintf("High process count in worktree %s (%d procs)", wt.Key, wt.Processes),
+			Detail:         fmt.Sprintf("%d live processes (%s RSS) under %s — often lingering background shells/watchers", wt.Processes, FormatBytes(wt.RSSBytes), wt.Harness),
+			Recommendation: "Inspect with `gov top` and run `gov reap` (or settle the thread) to clean up idle subshells.",
+		})
+	}
 	return findings
 }
 

@@ -20,15 +20,15 @@ func formatAntigravityHookOutput(resp HookResponse) ([]byte, error) {
 				"CommandLine": resp.RewrittenCmd,
 			},
 		}
-		return json.Marshal(payload)
+		return marshalCleanJSON(payload)
 	case "redirect":
 		payload := map[string]any{
 			"decision": "deny",
 			"reason":   resp.RedirectReason,
 		}
-		return json.Marshal(payload)
+		return marshalCleanJSON(payload)
 	default:
-		return json.Marshal(map[string]string{"decision": "allow"})
+		return marshalCleanJSON(map[string]string{"decision": "allow"})
 	}
 }
 

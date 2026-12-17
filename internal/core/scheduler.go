@@ -336,6 +336,61 @@ func (s *Scheduler) Stats() (activeLeases, queuedCount, reservedRAMMB int) {
 	return len(s.active), len(s.queue), s.reservedMB
 }
 
+// QueuedSummary describes one waiting caller in DaemonSnapshot.
+type QueuedSummary struct {
+	Position   int    `json:"position"`
+	Class      string `json:"class"`
+	Worktree   string `json:"worktree,omitempty"`
+	Foreground bool   `json:"foreground,omitempty"`
+	WaitSec    int64  `json:"wait_sec"`
+}
+
+// LeaseSummary describes one active lease in DaemonSnapshot.
+type LeaseSummary struct {
+	RunID      string `json:"run_id"`
+	Class      string `json:"class"`
+	Worktree   string `json:"worktree,omitempty"`
+	Slot       int    `json:"slot"`
+	Tier       string `json:"tier"`
+	PGID       int    `json:"pgid,omitempty"`
+	ReservedMB int    `json:"reserved_mb"`
+	Paused     bool   `json:"paused,omitempty"`
+	ElapsedSec int64  `json:"elapsed_sec"`
+}
+
+// DetailsSnapshot returns sorted active leases and queued waiters for `gov status` and `gov top`.
+func (s *Scheduler) DetailsSnapshot() ([]LeaseSummary, []QueuedSummary) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	leases := make([]LeaseSummary, 0, len(s.active))
+	for _, l := range s.active {
+		leases = append(leases, LeaseSummary{
+			RunID:      l.RunID,
+			Class:      l.Class,
+			Worktree:   l.Worktree,
+			Slot:       l.Slot,
+			Tier:       string(l.Tier),
+			PGID:       l.PGID,
+			ReservedMB: l.ReservedMB,
+			Paused:     l.Paused,
+			ElapsedSec: int64(time.Since(l.StartedAt).Seconds()),
+		})
+	}
+
+	queue := make([]QueuedSummary, 0, len(s.queue))
+	for i, w := range s.queue {
+		queue = append(queue, QueuedSummary{
+			Position:   i + 1,
+			Class:      w.req.Class,
+			Worktree:   w.req.Worktree,
+			Foreground: w.foreground,
+			WaitSec:    int64(time.Since(w.enqueuedAt).Seconds()),
+		})
+	}
+	return leases, queue
+}
+
 // ActiveLeasesSnapshot returns copies of all currently active leases (used by Watchdog in Slice 5).
 func (s *Scheduler) ActiveLeasesSnapshot() []ActiveLease {
 	s.mu.Lock()

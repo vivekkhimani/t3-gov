@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"text/tabwriter"
 	"time"
 
 	"github.com/vivekkhimani/t3-gov/internal/config"
@@ -245,12 +246,52 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 0
 	}
 
-	_, _ = fmt.Fprintf(stdout, "govd running · pid=%d · uptime=%ds · rtt=%s\n",
-		snap.PID, snap.UptimeSec, rtt.Round(100*time.Microsecond))
-	_, _ = fmt.Fprintf(stdout, "socket: %s\n", snap.SocketPath)
-	_, _ = fmt.Fprintf(stdout, "memory: used=%.2f / %.2f GB (avail=%.2f GB, swap_used=%.2f GB, pressure=%s)\n",
-		snap.Memory.UsedGB(), snap.Memory.TotalGB(), snap.Memory.AvailableGB(), snap.Memory.SwapUsedGB(), snap.Memory.Pressure)
+	st := styleFor(stdout)
+	_, _ = fmt.Fprintf(stdout, "%s %s · pid=%d · uptime=%ds · rtt=%s\n",
+		st.bold("govd"), st.green("running"), snap.PID, snap.UptimeSec, rtt.Round(100*time.Microsecond))
+	_, _ = fmt.Fprintf(stdout, "socket:   %s\n", snap.SocketPath)
+	_, _ = fmt.Fprintf(stdout, "memory:   %s  used=%.2f / %.2f GB (avail=%.2f GB, swap=%.2f GB, pressure=%s)\n",
+		st.ramBar(snap.Memory.UsedBytes, snap.Memory.TotalBytes, 14),
+		snap.Memory.UsedGB(), snap.Memory.TotalGB(), snap.Memory.AvailableGB(), snap.Memory.SwapUsedGB(),
+		st.pressure(snap.Memory.Pressure))
 	_, _ = fmt.Fprintf(stdout, "governor: leases=%d · queued=%d · reserved_ram=%d MB · classes=%d · overflow=%s · max_ram_ratio=%.2f\n",
 		snap.ActiveLeases, snap.QueuedCount, snap.ReservedRAMMB, snap.ClassCount, snap.OverflowMode, snap.MaxRAMRatio)
+
+	if len(snap.Leases) > 0 {
+		_, _ = fmt.Fprintln(stdout, "\n"+st.bold("ACTIVE LEASES"))
+		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		_, _ = fmt.Fprintln(tw, "RUN\tCLASS\tSLOT\tTIER\tPGID\tWORKTREE\tRAM\tELAPSED\tSTATE")
+		for _, l := range snap.Leases {
+			wt := l.Worktree
+			if wt == "" {
+				wt = "-"
+			}
+			state := "running"
+			if l.Paused {
+				state = "paused"
+			}
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%d\t%s\t%d MB\t%ds\t%s\n",
+				l.RunID, l.Class, l.Slot, l.Tier, l.PGID, wt, l.ReservedMB, l.ElapsedSec, state)
+		}
+		_ = tw.Flush()
+	}
+
+	if len(snap.Queue) > 0 {
+		_, _ = fmt.Fprintln(stdout, "\n"+st.bold("WAITING QUEUE"))
+		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		_, _ = fmt.Fprintln(tw, "POS\tCLASS\tWORKTREE\tPRIORITY\tWAIT")
+		for _, q := range snap.Queue {
+			wt := q.Worktree
+			if wt == "" {
+				wt = "-"
+			}
+			prio := "normal"
+			if q.Foreground {
+				prio = "foreground"
+			}
+			_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%ds\n", q.Position, q.Class, wt, prio, q.WaitSec)
+		}
+		_ = tw.Flush()
+	}
 	return 0
 }

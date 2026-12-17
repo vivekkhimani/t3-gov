@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vivekkhimani/t3-gov/internal/config"
+	"github.com/vivekkhimani/t3-gov/internal/core"
 	"github.com/vivekkhimani/t3-gov/internal/osadapter"
 	"github.com/vivekkhimani/t3-gov/internal/telemetry"
 )
@@ -61,7 +63,6 @@ func (s SortMode) String() string {
 }
 
 // Snapshot holds one read-only refresh frame for `gov top`.
-// Future slices (Slice 3–4) populate DaemonConnected / ActiveLeases / QueuedCount via govd.sock.
 type Snapshot struct {
 	Memory          osadapter.MemorySnapshot
 	Processes       []telemetry.AttributedProcess
@@ -70,6 +71,8 @@ type Snapshot struct {
 	DaemonConnected bool
 	ActiveLeases    int
 	QueuedCount     int
+	ReservedRAMMB   int
+	Leases          []core.LeaseSummary
 }
 
 // Provider fetches live snapshots for `gov top` (standalone scanner or govd.sock).
@@ -77,13 +80,15 @@ type Provider interface {
 	Fetch(ctx context.Context) (Snapshot, error)
 }
 
-// StandaloneProvider collects snapshots directly via OSAdapter + telemetry.Scanner.
+// StandaloneProvider collects snapshots directly via OSAdapter + telemetry.Scanner,
+// and enriches them with live govd lease/queue state whenever govd.sock is reachable.
 type StandaloneProvider struct {
-	OSAdapter osadapter.OSAdapter
-	Scanner   *telemetry.Scanner
+	OSAdapter    osadapter.OSAdapter
+	Scanner      *telemetry.Scanner
+	DaemonSocket string
 }
 
-// Fetch performs a read-only process and memory scan.
+// Fetch performs a read-only process and memory scan (plus optional govd.sock query).
 func (p *StandaloneProvider) Fetch(ctx context.Context) (Snapshot, error) {
 	start := time.Now()
 	adapter := p.OSAdapter
@@ -105,12 +110,30 @@ func (p *StandaloneProvider) Fetch(ctx context.Context) (Snapshot, error) {
 	}
 
 	attributed := telemetry.Classify(raw, telemetry.NewGitWorktreeResolver())
-	return Snapshot{
+	snap := Snapshot{
 		Memory:       mem,
 		Processes:    attributed,
 		CapturedAt:   time.Now(),
 		ScanDuration: time.Since(start),
-	}, nil
+	}
+
+	sockPath := p.DaemonSocket
+	if sockPath == "" {
+		sockPath, _ = config.DefaultSocketPath()
+	}
+	if sockPath != "" {
+		qCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+		if dSnap, _, qErr := core.QuerySnapshot(qCtx, sockPath); qErr == nil {
+			snap.DaemonConnected = true
+			snap.ActiveLeases = dSnap.ActiveLeases
+			snap.QueuedCount = dSnap.QueuedCount
+			snap.ReservedRAMMB = dSnap.ReservedRAMMB
+			snap.Leases = dSnap.Leases
+		}
+		cancel()
+	}
+
+	return snap, nil
 }
 
 // Row represents one aggregated line in the `gov top` table.
@@ -354,7 +377,8 @@ func (m *Model) RenderFrame() string {
 
 	modeTag := "standalone"
 	if m.Last.DaemonConnected {
-		modeTag = fmt.Sprintf("govd (leases=%d queued=%d)", m.Last.ActiveLeases, m.Last.QueuedCount)
+		modeTag = fmt.Sprintf("govd · leases=%d queued=%d reserved=%dMB",
+			m.Last.ActiveLeases, m.Last.QueuedCount, m.Last.ReservedRAMMB)
 	}
 
 	fmt.Fprintf(&buf, "%sgov top%s  %s%s · scan %dms%s\n",
@@ -362,6 +386,22 @@ func (m *Model) RenderFrame() string {
 	fmt.Fprintf(&buf, "Memory: %.2f / %.2f GB (avail %.2f GB) · Pressure: %s · Swap: %.2f GB\n",
 		mem.UsedGB(), mem.TotalGB(), mem.AvailableGB(), pressureBadge, mem.SwapUsedGB())
 	fmt.Fprintf(&buf, "Active harnesses: %s\n", harnessText)
+
+	if len(m.Last.Leases) > 0 {
+		var parts []string
+		for _, l := range m.Last.Leases {
+			state := l.Tier
+			if l.Paused {
+				state = "PAUSED"
+			}
+			wt := l.Worktree
+			if wt == "" {
+				wt = "-"
+			}
+			parts = append(parts, fmt.Sprintf("%s[%s slot=%d %s %dMB %ds]", l.Class, wt, l.Slot, state, l.ReservedMB, l.ElapsedSec))
+		}
+		fmt.Fprintf(&buf, "Governed runs: %s\n", strings.Join(parts, " · "))
+	}
 
 	if m.LastErr != nil {
 		fmt.Fprintf(&buf, "Last refresh error: %v\n", m.LastErr)

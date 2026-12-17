@@ -24,6 +24,8 @@ type DaemonSnapshot struct {
 	ActiveLeases      int                      `json:"active_leases"`
 	QueuedCount       int                      `json:"queued_count"`
 	ReservedRAMMB     int                      `json:"reserved_ram_mb"`
+	Leases            []LeaseSummary           `json:"leases,omitempty"`
+	Queue             []QueuedSummary          `json:"queue,omitempty"`
 	Memory            osadapter.MemorySnapshot `json:"memory"`
 	ConfigSources     []string                 `json:"config_sources,omitempty"`
 	ClassCount        int                      `json:"class_count"`
@@ -214,6 +216,7 @@ func (d *Daemon) Snapshot() DaemonSnapshot {
 	}
 
 	activeLeases, queuedCount, reservedMB := d.scheduler.Stats()
+	leases, queue := d.scheduler.DetailsSnapshot()
 
 	return DaemonSnapshot{
 		PID:               os.Getpid(),
@@ -224,6 +227,8 @@ func (d *Daemon) Snapshot() DaemonSnapshot {
 		ActiveLeases:      activeLeases,
 		QueuedCount:       queuedCount,
 		ReservedRAMMB:     reservedMB,
+		Leases:            leases,
+		Queue:             queue,
 		Memory:            mem,
 		ConfigSources:     cfg.Sources,
 		ClassCount:        len(cfg.Classes),
