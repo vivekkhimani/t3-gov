@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "skills": {
+    "aws-ami-builder": {
+      "source": "hashicorp/agent-skills",
+      "sourceType": "github",
+      "revision": "5e30fa5c867ba6777c37e4206babfd08049c396f",
+      "skillPath": "plugins/packer/skills/aws-ami-builder/SKILL.md",
+      "computedHash": "4bbafef8e86e3efc50c0f6fcc34b6cf32daf3ad25d545310889f87b6706c3f81",
+      "installMode": "copy"
+    },
+    "go": {
+      "source": "spf13/go-skills",
+      "sourceType": "github",
+      "revision": "383c2f8916313b7f1260a6d15d92a468e4ecc89e",
+      "skillPath": "go/SKILL.md",
+      "computedHash": "31cb214cc9a7559883744388d77ee7a3008140d79a68d96e88e8f2a82f051d4d",
+      "installMode": "copy"
+    },
+    "go-release": {
+      "source": "spf13/go-skills",
+      "sourceType": "github",
+      "revision": "383c2f8916313b7f1260a6d15d92a468e4ecc89e",
+      "skillPath": "go-release/SKILL.md",
+      "computedHash": "a8751ee9c7183efda8cdd99dd955298e90bd2c055c640bacf13ca3d9f0be4392",
+      "installMode": "copy"
+    },
+    "golang-concurrency": {
+      "source": "samber/cc-skills-golang",
+      "sourceType": "github",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "skillPath": "skills/golang-concurrency/SKILL.md",
+      "computedHash": "b56255b765a50c1052c5d71cd60ddb1c2ef643ce3b447aa195ba81f31d10bd1c",
+      "installMode": "copy"
+    },
+    "golang-context": {
+      "source": "samber/cc-skills-golang",
+      "sourceType": "github",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "skillPath": "skills/golang-context/SKILL.md",
+      "computedHash": "257a3e5a07d686ef617a59bc55e5b320665381e50dbc696d0aacc43aee687da2",
+      "installMode": "copy"
+    },
+    "golang-gopls": {
+      "source": "samber/cc-skills-golang",
+      "sourceType": "github",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "skillPath": "skills/golang-gopls/SKILL.md",
+      "computedHash": "198024b700b0011d5caccff80031b975c060c2cdb6bdf980a371bf0533fa34a7",
+      "installMode": "copy"
+    },
+    "golang-lint": {
+      "source": "samber/cc-skills-golang",
+      "sourceType": "github",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "skillPath": "skills/golang-lint/SKILL.md",
+      "computedHash": "45e510222626ab4367e7831dcef2560c9c54a7f489ec4219eec89f4fdc4e6930",
+      "installMode": "copy"
+    },
+    "golang-performance": {
+      "source": "samber/cc-skills-golang",
+      "sourceType": "github",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "skillPath": "skills/golang-performance/SKILL.md",
+      "computedHash": "80a4e7aa3b343777fd24f6e28141bb1329b6daeb9aa4f69b163b02a4b2155c50",
+      "installMode": "copy"
+    },
+    "golang-safety": {
+      "source": "samber/cc-skills-golang",
+      "sourceType": "github",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "skillPath": "skills/golang-safety/SKILL.md",
+      "computedHash": "a9bce4568ba98ae804505d6b1d6fbe0376fe7afdc9f30051bfc03f898e26d50e",
+      "installMode": "copy"
+    },
+    "golang-security": {
+      "source": "samber/cc-skills-golang",
+      "sourceType": "github",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "skillPath": "skills/golang-security/SKILL.md",
+      "computedHash": "8bcc0f7ff7d196aa498e0305b81c28f60c6e50a358626360f526c0cacc760bc4",
+      "installMode": "copy"
+    },
+    "golang-testing": {
+      "source": "samber/cc-skills-golang",
+      "sourceType": "github",
+      "revision": "545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf",
+      "skillPath": "skills/golang-testing/SKILL.md",
+      "computedHash": "55eea3ed4536df0c95fc1247382d3027d45b1d1af0a94fc9de653debae5df0f2",
+      "installMode": "copy"
+    },
+    "otel-collector": {
+      "source": "dash0hq/agent-skills",
+      "sourceType": "github",
+      "revision": "de1f0ab9f4ede91af782afa5a4aeba337c08af89",
+      "skillPath": "skills/otel-collector/SKILL.md",
+      "computedHash": "2e7050d66533fa247761156c12b4b6435f92f8afea852bef5ce90de791f4616d",
+      "installMode": "copy"
+    },
+    "terraform-skill": {
+      "source": "antonbabenko/terraform-skill",
+      "sourceType": "github",
+      "revision": "imported-from-seamind_learn-v1.17.0",
+      "skillPath": "skills/terraform-skill/SKILL.md",
+      "computedHash": "4fd2533c192c4abfcd38c9a00d9d6437e8b62999210c358e70eab1f119061c5a",
+      "installMode": "copy"
+    }
+  }
+}
