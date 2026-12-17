@@ -22,6 +22,7 @@ import (
 
 // WorktreeRef identifies one checked-out git worktree being provisioned or torn down.
 type WorktreeRef struct {
+	Owner     string `json:"owner,omitempty"`
 	Repo      string `json:"repo"`
 	Name      string `json:"name"`
 	Slug      string `json:"slug"` // safe lowercase identifier [a-z0-9_], max 32 chars
