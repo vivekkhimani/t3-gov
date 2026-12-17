@@ -5,14 +5,12 @@ Rules and engineering conventions for working in `t3-gov`. Read **[docs/architec
 ## Core Non-Negotiables
 
 1. **Never fork or duplicate T3 Code primitives.** T3 Code owns threads, providers, SQLite `statev2`, UI, git worktrees, checkpoints, `t3.json`, `/mcp`, 1-hop peer links, `preview_*`, and `device_*`. `t3-gov` only builds what T3 explicitly declares non-goals.
-2. **Strict plane separation (zero cloud leakage into `gov`).**
-   - `cmd/gov` (`gov` / `govd`) MUST compile with **zero cloud SDKs** (no AWS SDK, no Terraform dependencies). Local laptop users never pay cloud complexity.
-   - `cmd/fleetd` (Plane 3) imports `internal/fleet` and talks to `govd` only over its local status/lease contract.
-3. **Never use `taskpolicy -b` on macOS.** Benchmarks show `PRIO_DARWIN_BG` causes 200× I/O starvation under heavy contention (3s → 668s). Always use `nice 10` for overflow background slots and `SIGSTOP`/`SIGCONT` for critical memory-pressure pause/resume on macOS.
-4. **Never block/sleep inside `PreToolUse` hooks.** `gov hook pre-tool` MUST complete in **<10 ms** (target ~4 ms for light commands). Heavy commands are rewritten to `gov run -- <cmd>` so queuing, ETA streaming, and lease tracking execute inside the normal tool budget—never hitting 30s hook timeouts.
-5. **No always-on MCP token bloat.** Do not require agents to call MCP tools before shell commands. Governance happens transparently below the LLM; keep any agent-facing guidance in a tiny (~25-line) progressive-disclosure `SKILL.md`.
-6. **Respect the 5 contracts.** Every cross-layer interaction goes through the small interfaces defined in `docs/architecture.md` (`HarnessAdapter`, `OSAdapter`, `StackPlugin`, `HostProvider`, `WorkQueue` + `IdentityBroker`).
-7. **Measure before tuning.** Release 1 (`gov doctor` + `gov top`) is strictly read-only—it must never kill, pause, or mutate any process or container.
+2. **Keep cloud dependencies out of gov.** The local CLI and daemon must compile without cloud SDKs or Terraform. Fleet dispatch is disabled. Validate a single durable T3 host before attempting multi-host automation.
+3. **Tie resources to the checkout.** Prepare them in the first effective blocking T3 creation action. Verify the app consumes the isolated environment. A turn ending or thread settling never authorizes database deletion. Preserve uncertain ownership for review.
+4. **Prefer native runner limits.** Use optional admission for measured bottlenecks. Never require a global shell hook or an MCP call before tasks. Optional pre-tool hooks have a 10 ms budget. Leave waiting to `gov run`. On macOS use `nice` for background slots and avoid `taskpolicy -b`.
+5. **Keep diagnostics read-only.** `gov doctor` and `gov top` must never pause, kill or mutate processes or containers.
+6. **Respect the boundaries in [the architecture](docs/architecture.md).** Keep provider integration optional and cloud prototypes separate from local resource ownership.
+7. **Measure before tuning.** Keep history opt-in and aggregate-only. Verify isolation and responsiveness alongside throughput. Never publish private workload identifiers or infer agent productivity from command counts.
 
 ## Tech Stack & Toolchain
 

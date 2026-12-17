@@ -35,4 +35,10 @@ make build
 ./bin/gov doctor
 ```
 
-Run `make install` to copy it to `~/.local/bin`. [Prepare a T3 checkout](worktrees.md).
+Run `make install` to copy it to `~/.local/bin`. Check `command -v gov` and `gov version` on the T3 host. [Prepare a T3 checkout](worktrees.md).
+
+### Upgrading a running daemon
+
+Replacing the CLI leaves a running daemon on its previous build. Pause new submissions and check `gov status`. Wait for both active leases and queued commands to reach zero. For a foreground daemon, restart it from its terminal. For the standard macOS launch agent, run `launchctl kickstart -k "gui/$(id -u)/dev.t3gov.govd"`. Verify a new PID with `gov status` before resuming work.
+
+For optional [local history](history.md), run `gov history enable` on that host. Check `gov history` after a managed task and a minute of daemon sampling. Existing commands and earlier pressure readings cannot be backfilled.
