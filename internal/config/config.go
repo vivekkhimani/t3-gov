@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -135,16 +136,25 @@ func DefaultPIDPath() (string, error) {
 }
 
 // FindRepoConfig walks upward from startDir looking for the nearest `gov.toml`.
+// If startDir is inside a linked git worktree that does not yet have a committed
+// `gov.toml`, it also checks the main repository checkout resolved from the
+// worktree's `.git` file so developers can adopt t3-gov locally before committing.
 // Returns empty string when none is found.
 func FindRepoConfig(startDir string) string {
 	if startDir == "" {
 		return ""
 	}
 	curr := filepath.Clean(startDir)
+	var worktreeMainRoot string
 	for range 25 {
 		candidate := filepath.Join(curr, "gov.toml")
 		if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
 			return candidate
+		}
+		if worktreeMainRoot == "" {
+			if mainRoot := resolveWorktreeMainRepo(curr); mainRoot != "" {
+				worktreeMainRoot = mainRoot
+			}
 		}
 		parent := filepath.Dir(curr)
 		if parent == curr {
@@ -152,7 +162,47 @@ func FindRepoConfig(startDir string) string {
 		}
 		curr = parent
 	}
+	if worktreeMainRoot != "" {
+		candidate := filepath.Join(worktreeMainRoot, "gov.toml")
+		if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
+			return candidate
+		}
+	}
 	return ""
+}
+
+// resolveWorktreeMainRepo checks if dir has a `.git` file pointing to
+// `<mainRepo>/.git/worktrees/<name>` and returns `<mainRepo>` without spawning git.
+func resolveWorktreeMainRepo(dir string) string {
+	dotGit := filepath.Join(dir, ".git")
+	fi, err := os.Stat(dotGit)
+	if err != nil || fi.IsDir() {
+		return ""
+	}
+	//nolint:gosec // reading .git worktree pointer file inside caller directory
+	raw, err := os.ReadFile(dotGit)
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(string(raw))
+	gitDir, ok := strings.CutPrefix(line, "gitdir:")
+	if !ok {
+		return ""
+	}
+	gitDir = strings.TrimSpace(gitDir)
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Clean(filepath.Join(dir, gitDir))
+	}
+	// Linked worktree gitdir has the form `<mainRepo>/.git/worktrees/<name>`.
+	parent := filepath.Dir(gitDir)
+	if filepath.Base(parent) != "worktrees" {
+		return ""
+	}
+	commonGitDir := filepath.Dir(parent)
+	if filepath.Base(commonGitDir) != ".git" {
+		return ""
+	}
+	return filepath.Dir(commonGitDir)
 }
 
 // Load reads and merges Default() <- userPath (optional) <- repoPath (optional)

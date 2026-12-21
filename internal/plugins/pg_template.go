@@ -92,13 +92,30 @@ func (p *PGTemplatePlugin) runPSQL(ctx context.Context, dbName, sql string) (str
 		return fn(ctx, "", env, "docker", "exec", "-e", "PGPASSWORD", container,
 			"psql", "-U", p.user(), "-d", dbName, "-v", "ON_ERROR_STOP=1", "-tAc", sql)
 	}
-	return fn(ctx, "", env, "psql",
+	return fn(ctx, "", env, resolvePSQLBin(),
 		"-h", p.host(),
 		"-p", strconv.Itoa(p.port()),
 		"-U", p.user(),
 		"-d", dbName,
 		"-v", "ON_ERROR_STOP=1",
 		"-tAc", sql)
+}
+
+// resolvePSQLBin returns "psql" when available on PATH, or falls back to standard
+// macOS Homebrew keg-only libpq paths so macOS users do not hit "not found in $PATH".
+func resolvePSQLBin() string {
+	if _, err := exec.LookPath("psql"); err == nil {
+		return "psql"
+	}
+	for _, candidate := range []string{
+		"/opt/homebrew/opt/libpq/bin/psql",
+		"/usr/local/opt/libpq/bin/psql",
+	} {
+		if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
+			return candidate
+		}
+	}
+	return "psql"
 }
 
 // databaseMarker distinguishes an absent database from an unmarked one.

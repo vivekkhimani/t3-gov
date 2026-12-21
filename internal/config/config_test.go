@@ -167,6 +167,43 @@ func TestAllExamplesValidate(t *testing.T) {
 	}
 }
 
+func TestFindRepoConfigFallsBackToMainWorktreeRepo(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	mainRepo := filepath.Join(tmp, "my-app")
+	wtGitDir := filepath.Join(mainRepo, ".git", "worktrees", "feat-a")
+	wtDir := filepath.Join(tmp, "worktrees", "feat-a")
+
+	if err := os.MkdirAll(wtGitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(wtDir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mainGov := filepath.Join(mainRepo, "gov.toml")
+	if err := os.WriteFile(mainGov, []byte("version = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtDir, ".git"), []byte("gitdir: "+wtGitDir+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := FindRepoConfig(filepath.Join(wtDir, "sub"))
+	if got != mainGov {
+		t.Fatalf("FindRepoConfig(worktree subdir) = %q, want %q", got, mainGov)
+	}
+
+	// If the worktree itself has a gov.toml, worktree-local wins over main repo.
+	wtGov := filepath.Join(wtDir, "gov.toml")
+	if err := os.WriteFile(wtGov, []byte("version = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if gotLocal := FindRepoConfig(filepath.Join(wtDir, "sub")); gotLocal != wtGov {
+		t.Fatalf("FindRepoConfig(worktree with own gov.toml) = %q, want %q", gotLocal, wtGov)
+	}
+}
+
 func TestT3CheckoutLifecycle(t *testing.T) {
 	files, err := filepath.Glob("../../examples/*/t3.json")
 	if err != nil || len(files) < 5 {

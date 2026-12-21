@@ -76,7 +76,7 @@ func TestPGTemplatePluginEnsureProvisionTeardown(t *testing.T) {
 		joined := name + " " + strings.Join(args, " ")
 		calls = append(calls, joined)
 
-		if name == "psql" {
+		if filepath.Base(name) == "psql" {
 			sql := args[len(args)-1]
 			if strings.HasPrefix(sql, "SELECT COALESCE") {
 				return markers[strings.Split(sql, "'")[5]], nil
