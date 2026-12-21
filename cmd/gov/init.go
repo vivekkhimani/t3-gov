@@ -77,6 +77,10 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	_, _ = fmt.Fprintln(stdout, "  1. Review gov.toml (adjust migration commands or ports if needed)")
 	_, _ = fmt.Fprintln(stdout, "  2. Add .env.gov to your project ignore rules and configure your app to load it")
 	_, _ = fmt.Fprintln(stdout, "  3. Run gov wt up in a disposable checkout and verify gov wt list")
+	if *withT3 {
+		_, _ = fmt.Fprintln(stdout, "  4. In T3 Code > Settings > Projects > Actions, import t3.json or add gov wt up to the first worktree creation action. Disable async.")
+		_, _ = fmt.Fprintln(stdout, "     Writing t3.json alone does not activate setup. Verify a new checkout with gov wt list.")
+	}
 	return 0
 }
 

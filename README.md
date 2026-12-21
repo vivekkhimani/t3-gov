@@ -39,7 +39,7 @@ flowchart LR
         GOV["gov CLI & optional govd\ndoctor · top · history · wt · run · reap"]
         SVC["Shared Host Services (1x)\nPostgres · ClickHouse · Valkey\nAPFS/XFS CoW deps · Port blocks"]
 
-        SRV -->|"t3.json setup (async: false)"| GOV
+        SRV -->|"Saved setup action (async: false)"| GOV
         GOV -->|"Isolated DBs, namespaces, .env.gov"| SVC
     end
 
@@ -101,13 +101,13 @@ gov init --dry-run  # preview detected services (multi-Postgres, ClickHouse, Val
 gov init --t3       # writes gov.toml + a blocking T3 worktree creation action in t3.json
 ```
 
-Review both generated files, add `.env.gov` to `.gitignore`, and test a checkout:
+**Activate setup in T3 Code.** Review both files and ignore `.env.gov`. In **Settings → Projects → Actions**, import the scripts from `t3.json` or add `gov wt up` to the first worktree creation action. Disable async so setup finishes before the agent starts. Writing the file alone leaves existing project settings unchanged.
+
+Create a worktree in T3 and check for its path in `gov wt list`. For a trusted checkout that missed setup, use the following commands.
 
 ```sh
-gov wt up                          # provisions isolated DBs, namespaces, CoW deps & port block
-gov wt exec -- pytest              # runs your command with the checkout's isolated env vars
+gov wt exec --setup -- pytest      # provisions missing resources, then runs tests with the saved environment
 gov wt list                        # inspects active checkout allocations and states
-gov wt down --destroy              # explicitly tears down disposable resources when removing a checkout
 ```
 
 > Settlement in T3 Code preserves checkout data so reopening a thread or sharing a checkout across turns never drops a database. Destruction is always explicit (`gov wt down --destroy`) and blocked while active clients hold connections. See [docs/worktrees.md](docs/worktrees.md).

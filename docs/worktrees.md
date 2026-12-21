@@ -30,16 +30,18 @@ For a pre-migrated template, set `migrations_dir` and `migrate_cmd`. The plugin 
 
 ## Connect project actions
 
-For a new project, preview `gov init --dry-run`, then run `gov init --t3` and review generated settings. For existing files, merge these actions in T3's effective project settings. Fold setup into the first creation script. If migrations depend on installed packages, install those first. Never replace existing actions blindly.
+For a new project, preview `gov init --dry-run`, then run `gov init --t3` and review generated settings. In T3 Code v0.1.16, [import the actions](https://github.com/pingdotgg/t3code/blob/v0.1.16/docs/user/t3-json.md#project-actions-scripts) under **Settings → Projects → Actions**. Writing a file alone does not update an existing project's saved actions. Check the [effective scripts](https://github.com/pingdotgg/t3code/blob/v0.1.16/packages/shared/src/projectScripts.ts) after saving. Verify the T3 terminal can find gov, then create a new checkout and confirm its actual path appears as ready in `gov wt list`. Fold setup into the first creation script. If migrations depend on installed packages, install those first. Never replace existing actions blindly.
 
 ```json
 {
   "scripts": [
     {"id":"setup","name":"Prepare checkout","icon":"configure","command":"gov wt up","runOnWorktreeCreate":true,"async":false},
-    {"id":"dev","name":"Start app","icon":"play","command":"gov wt exec -- npm run dev","stopOnSettle":true}
+    {"id":"dev","name":"Start app","icon":"play","command":"gov wt exec --setup -- npm run dev","runOnWorktreeCreate":false,"stopOnSettle":true}
   ]
 }
 ```
+
+Creation actions do not backfill existing checkouts. In a **trusted** checkout, `gov wt exec --setup -- npm run dev` runs setup if no allocation exists. Plugins can execute project code. Use this only where you already trust setup. Missing plugin configuration, failed setup, partial state or config drift blocks the command. Review partial setup and retry with `gov wt up`. Ready allocations are reused without a live service probe. Run your project's migrations against the isolated database before serving requests. A database clone can be empty.
 
 T3 can skip setup on restricted agent launches. Have the owner prepare that checkout separately. `gov wt exec` requires a ready record and matching plugin settings, then starts the command with the saved variables. It does not run setup, elevate access or check live connectivity. Make app startup verify its expected database. A plain agent shell does not inherit settings from another terminal. Wrap the actual test and app entrypoints or configure their environment loader.
 

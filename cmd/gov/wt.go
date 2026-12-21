@@ -288,10 +288,34 @@ func runWorktreeDown(ctx context.Context, args []string, stdout, stderr io.Write
 	return 0
 }
 
+// Serialize first launches only until setup completes. Taking the checkout's
+// exclusive lock for every launch would wait behind long-running app readers.
+func setupMissing(ctx context.Context, store *plugins.StateStore, root string, stderr io.Writer) int {
+	guard, err := store.Lock("setup:" + root)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer func() { _ = guard.Close() }()
+	_, found, err := store.Get(root)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if found {
+		return 0 // The caller revalidates readiness and ownership under a shared lock.
+	}
+	return runWorktree(ctx, []string{"up", "--dir", root}, stderr, stderr)
+}
+
 func runWorktreeEnv(ctx context.Context, sub string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("wt "+sub, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dirFlag := fs.String("dir", "", "worktree directory (default cwd)")
+	var setup bool
+	if sub == "exec" {
+		fs.BoolVar(&setup, "setup", false, "provision a missing allocation in a trusted checkout")
+	}
 	exportFmt := fs.Bool("export", false, "emit shell `export KEY=VAL` syntax")
 	asJSON := fs.Bool("json", false, "output env as JSON")
 	if err := fs.Parse(args); err != nil {
@@ -309,6 +333,21 @@ func runWorktreeEnv(ctx context.Context, sub string, args []string, stdout, stde
 		return 1
 	}
 
+	if sub == "exec" {
+		if fs.NArg() == 0 || *asJSON || *exportFmt {
+			_, _ = fmt.Fprintln(stderr, "usage: gov wt exec [--setup] [--dir path] -- command [args...]")
+			return 2
+		}
+		if setup {
+			if len(cfg.Plugins) == 0 {
+				_, _ = fmt.Fprintln(stderr, "gov wt exec --setup: configure plugins in gov.toml first")
+				return 1
+			}
+			if code := setupMissing(ctx, store, wt.Root, stderr); code != 0 {
+				return code
+			}
+		}
+	}
 	lock, err := store.Use(wt.Root)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
@@ -334,10 +373,6 @@ func runWorktreeEnv(ctx context.Context, sub string, args []string, stdout, stde
 		return 1
 	}
 	if sub == "exec" {
-		if fs.NArg() == 0 || *asJSON || *exportFmt {
-			_, _ = fmt.Fprintln(stderr, "usage: gov wt exec [--dir path] -- command [args...]")
-			return 2
-		}
 		//nolint:gosec // wt exec forwards the explicit CLI argv directly, without a shell or plugin-supplied command.
 		cmd := exec.CommandContext(ctx, fs.Arg(0), fs.Args()[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
