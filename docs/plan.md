@@ -11,6 +11,7 @@ Start with [the design](architecture.md), [the release review](t3-workflow-revie
 - [x] E. Disable unsafe prototype execution and shutdown defaults before any deployment. Verify cloud code stays out of gov.
 - [x] F. Ship a reproducible local comparison with aggregate-only output. Run the benchmark from a clean checkout.
 - [x] G. Record optional host-local daily history and export JSON. Verify concurrent writers, UTC windows, disable, clear and private output with `go test -race ./internal/history ./cmd/gov`.
+- [x] Explain T3 action activation and support first use in trusted existing checkouts. Verify with `go test ./cmd/gov -run "TestExecSetup|TestInitT3Activation"`.
 - [ ] Verify existing project action composition, setup failure, reactivation, provider switches, restricted launches and shared-child settlement inside real T3 clients.
 - [ ] Prove compatible Compose reuse, port availability and application-level isolation for each additional supported service. Test reboot, path replacement and offline cleanup. Keep automatic destruction disabled until ownership and last use are verifiable.
 - [ ] Compare the same mixed agent workload on the same laptop with and without sharing, then with optional runner limits. Publish results and regressions. Keep only mechanisms that improve a measured constraint.

@@ -96,3 +96,48 @@ func TestCheckoutLifecycle(t *testing.T) {
 		t.Fatalf("cleanup: %v %v", ok, err)
 	}
 }
+
+func TestExecSetup(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var out, log bytes.Buffer
+	run := func(want int, argv ...string) {
+		t.Helper()
+		out.Reset()
+		log.Reset()
+		got := runWorktree(t.Context(), append([]string{"exec", "--setup", "--dir", root, "--"}, argv...), &out, &log)
+		if got != want || (want != 0 && out.Len() != 0) {
+			t.Fatalf("exit %d stdout %q stderr %q", got, out.String(), log.String())
+		}
+	}
+	run(1, "echo", "unexpected")
+	configPath := filepath.Join(root, "gov.toml")
+	writeConfig := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(configPath, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeConfig("version=1\n[plugins.local-proxy]\nports={backend=18000}\n")
+	run(2)
+	if _, err := os.Stat(filepath.Join(root, ".env.gov")); !os.IsNotExist(err) {
+		t.Fatal("invalid invocation provisioned a checkout")
+	}
+	for i := range 2 {
+		run(0, "sh", "-c", `printf %s "$BACKEND_PORT"`)
+		if out.String() != "18000" || (i == 1 && log.Len() != 0) {
+			t.Fatalf("unexpected output %q %q", out.String(), log.String())
+		}
+	}
+	writeConfig("version=1\n[plugins.local-proxy]\nports={backend=19000}\n")
+	run(1, "echo", "unexpected")
+}
+
+func TestInitT3Activation(t *testing.T) {
+	var out bytes.Buffer
+	if runInit([]string{"--t3", "--dir", t.TempDir()}, &out, &out) != 0 || !bytes.Contains(out.Bytes(), []byte("Settings > Projects > Actions")) {
+		t.Fatal(out.String())
+	}
+}
